@@ -127,6 +127,7 @@ function robustBias(items) {
   return { bias, se: Math.max(TUNE.SE_MIN, sd / Math.sqrt(sw)), w: sw, n: kept.length, split };
 }
 
+const benchmark = createAimBenchmark(TUNE.LO, TUNE.HI);
 function analyzeRound(trials) {
   let hits = 0, tSum = 0, shots = 0, tp = 0, cN = 0, cHit = 0, cOff = 0, cOver = 0, cUnder = 0, cSide = 0, fN = 0, fSum = 0;
   let cCenterSum = 0, cCenterW = 0, corrSum = 0, corrW = 0, reN = 0, backN = 0, stopN = 0, hitFlyN = 0;
@@ -166,6 +167,8 @@ function analyzeRound(trials) {
     }
   }
   const rb = robustBias(items);
+  const directions = benchmark.directionProfile(trials);
+  const directionConflict = directions.some(d => d.sign > 0) && directions.some(d => d.sign < 0);
   const rbMov = robustBias(movItems);
   const rbClick = robustBias(clickItems);
   const movingOnly = trials.length > 0 && trials.every(t => t.moving);
@@ -179,7 +182,7 @@ function analyzeRound(trials) {
   return {
     n: trials.length, hits, shots, acc: shots ? hits / shots : 0, avgTime: hits ? tSum / hits : 0,
     bias: rb.bias, se: rb.se, weight: rb.w, usable: rb.n, aimed: items.length, split: rb.split, tp: hits ? tp / hits : 0,
-    movingOnly, clicks: cN, firstHits: cHit, clickOff: cN ? cOff / cN : 0, clickOver: cOver, clickUnder: cUnder, clickSide: cSide,
+    movingOnly, directionConflict, clicks: cN, firstHits: cHit, clickOff: cN ? cOff / cN : 0, clickOver: cOver, clickUnder: cUnder, clickSide: cSide,
     clickBias, clickSe, clickCenter, corrBias, reN, backN, stopN, hitFlyN,
     movBias: rbMov.bias, movSe: rbMov.se, movWeight: rbMov.w, movUsable: rbMov.n, detailBias,
     fps: fN >= 15 && fSum > 0 ? +(fN * 1000 / fSum).toFixed(1) : 0,
@@ -248,7 +251,7 @@ function estimatePosterior(sens, r, ctl) {
 
 function checkUnderProbe(sens, st, r, ctl) {
   const p = ctl.probe;
-  const usable = !fewData(st) && !slowFrames(st) && !st.split && !lowHit(st) && st.se <= TUNE.SE_OK;
+  const usable = !fewData(st) && !slowFrames(st) && !st.split && !st.directionConflict && !lowHit(st) && st.se <= TUNE.SE_OK;
   const step = Math.log(sens / p.sens);
   const closer = Math.abs(Math.log1p(p.bias) - Math.log1p(TUNE.B0)) - Math.abs(Math.log1p(st.bias) - Math.log1p(TUNE.B0));
   let pW = p.w || 0, pBias = p.avgBias ?? st.bias, minC = p.minC ?? Infinity, nU = p.nU || 0;
@@ -264,7 +267,7 @@ function checkUnderProbe(sens, st, r, ctl) {
   const support = p.support + Number(improved);
   if (r < TUNE.GAIN.length - 1) {
     ctl.probe = { ...p, support: improved ? support : p.support, w: pW, avgBias: pBias, minC, nU };
-    const note = lowHit(st) ? 'miss' : fewData(st) ? 'few' : slowFrames(st) ? 'fps' : st.split ? 'loose' : 'probeWait';
+    const note = lowHit(st) ? 'miss' : fewData(st) ? 'few' : slowFrames(st) ? 'fps' : st.directionConflict ? 'direction' : st.split ? 'loose' : 'probeWait';
     return { sens, delta: 0, adj: 0, note };
   }
   ctl.probe = null;
@@ -293,9 +296,9 @@ function tuneStep(sens, st, r, game, dpi, ctl) {
   let adj = 0, note = 'ok', undo = 0, startProbe = false, isFine = false;
   const [lo, hi] = sensLimits(game, dpi);
 
-  if (!fewData(st) && (slowFrames(st) || st.split)) {
+  if (st.directionConflict || (!fewData(st) && (slowFrames(st) || st.split))) {
     ctl.underVotes = 0; ctl.stuck = 0;
-    return { sens, delta: 0, adj: 0, note: slowFrames(st) ? 'fps' : 'loose' };
+    return { sens, delta: 0, adj: 0, note: slowFrames(st) ? 'fps' : st.directionConflict ? 'direction' : 'loose' };
   }
 
   // 5라운드(이동 표적): 이미 감도 반응성이 확인되었거나 지나침 보정이 진행 중이면 누적 사후 영점과 이동 표적 탄착 오차로 미세 보정을 수행한다
@@ -480,6 +483,7 @@ function confirmNote(st, ctl = newCtl()) {
   if (fewData(st)) return 'few';
   if (lowHit(st)) return 'miss';
   if (slowFrames(st)) return 'fps';
+  if (st.directionConflict) return 'direction';
   if (st.split) return 'loose';
   if (ctl.check) {
     const back = (Math.log(1 + st.bias) - Math.log(1 + ctl.habitBias)) * -Math.sign(ctl.habitMove);
@@ -1062,7 +1066,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.6';   // 화면·새 원본·요약·내보내기 파일이 모두 읽는 단 하나의 판 번호
+const APP_REV = '6.7';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1677,6 +1681,13 @@ function beginRound(now) {
 }
 
 function spawnTarget(now) {
+  if (S.comparison) {
+    const R = S.R, target = R.spec.targets[R.trials.length];
+    S.yaw = 0; S.pitch = 12;
+    R.trial = newTrial(now, 0, 12, target.yaw, target.pitch, target.rad, null, R.spec.timeout);
+    placeTarget(0, target.yaw, target.pitch, target.rad, now, true);
+    return;
+  }
   const R = S.R, sp = R.spec.mix ? R.spec.mix[Math.floor(Math.random() * R.spec.mix.length)] : R.spec, b = S.bounds;
   S.yaw = wrap180(S.yaw);
   const cy = S.yaw, cp = S.pitch;
@@ -1831,6 +1842,9 @@ function flipMove(tr, now) {
 
 function closeTrial(now, hit) {
   const R = S.R, tr = R.trial, out = trialOut(tr, now, hit);
+  const [gx, gy] = planeOf(tr, tr.ty, tr.tp);
+  out.direction = benchmark.sector(gx, gy);
+  out.jam = tr.jam;
   out.react = tr.tMove > tr.t0 ? +(tr.tMove - tr.t0).toFixed(1) : 0;
   out.flick = tr.endT > tr.tMove ? +(tr.endT - tr.tMove).toFixed(1) : 0;
   out.corr = tr.endT > tr.t0 && now >= tr.endT ? +(now - tr.endT).toFixed(1) : 0;
@@ -1880,9 +1894,9 @@ function roundAimStats(trials, st) {
     if (t.peak > 0) { pkN++; pkSum += t.peak; }
   }
   const firstRate = st.n ? st.firstHits / st.n : 0;   // 클릭 없이 끝난 표적도 분모에 넣는다
-  const centerScore = st.clicks ? clamp(1 - st.clickOff / 1.45, 0, 1) : 0.5;
+  const centerScore = st.clicks ? clamp(1 - st.clickOff / 1.45, 0, 1) : 0;
   const speedScore = st.hits ? clamp((st.tp - 2.2) / 5.3, 0, 1) : 0;
-  const biasScore = st.usable ? clamp(1 - Math.abs(st.bias - TUNE.B0) / 0.22, 0, 1) : 0.65;
+  const biasScore = st.usable ? clamp(1 - Math.abs(st.bias - TUNE.B0) / 0.22, 0, 1) : 0;
   const aimScore = Math.round(clamp(firstRate * 36 + centerScore * 24 + speedScore * 24 + biasScore * 16, 0, 100));
   return {
     firstRate: +(firstRate * 100).toFixed(1),
@@ -1895,6 +1909,7 @@ function roundAimStats(trials, st) {
 }
 
 function endRound(now) {
+  if (S.comparison) { endComparisonBlock(now); return; }
   const R = S.R, st = analyzeRound(R.trials), aim = roundAimStats(R.trials, st), last = S.round >= S.rounds.length - 1;
   const tuneMul = S.cfg ? S.cfg.tune : 1;
   // 8라운드는 찾은 감도를 확인만 하며, 8라운드가 끝난 뒤에는 감도를 바꾸거나 되돌리지 않는다 (되돌림은 1~7라운드에서만 일어나고 다음 라운드에서 검증한다)
@@ -1926,6 +1941,61 @@ function finish(now) {
   el.hud.hidden = true; el.card.hidden = true; el.crosshair.hidden = true; el.hudHint.hidden = true;
   sfx.round();
   showResult();
+}
+
+function comparisonCard() {
+  el.card.innerHTML = `<p class="eyebrow">감도 비교 · ${S.round + 1} / 4</p>
+    <h3>8방향 표적을 맞혀 주세요</h3>
+    <p class="stat">매번 조준점은 가운데에서 시작합니다. 평소 속도로 정확하게 맞히세요. 사용한 감도는 네 구간이 끝나면 공개됩니다.</p>
+    <p class="go">마우스 왼쪽 단추를 누르면 시작합니다</p>`;
+  el.card.hidden = false;
+}
+
+function startComparison(values, labels) {
+  const parent = S, page = document.createDocumentFragment();
+  page.append(...el.resultSheet.childNodes);
+  const halfV = camera.fov / 2, halfH = Math.atan(Math.tan(halfV * RAD) * camera.aspect) / RAD;
+  const distance = Math.min(12 * parent.cfg.dist, halfH * 0.65, halfV * 0.65);
+  const rounds = benchmark.comparisonPlan(values, distance, parent.cfg.size, Math.round(3000 / parent.cfg.speed));
+  S = { ...parent, rec: null, cross: null, hist: [], R: null, round: 0, rounds, yaw: 0, pitch: 12,
+    jams: 0, fps: { n: 0, sum: 0 }, comparison: { parent, page, values, labels, blocks: [], badFrames: false } };
+  setSens(rounds[0].sens);
+  hideTargets();
+  el.result.hidden = true; el.pause.hidden = true;
+  el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = false;
+  el.hudPips.innerHTML = rounds.map(() => '<li></li>').join('');
+  setPhase('ready', performance.now());
+  updateHud(); comparisonCard(); requestLock();
+}
+
+function endComparisonBlock(now) {
+  const c = S.comparison, R = S.R;
+  c.blocks.push(benchmark.scoreBlock(R.spec, R.trials));
+  if (R.trials.some(t => t.jam) || slowFrames(analyzeRound(R.trials))) c.badFrames = true;
+  hideTargets(); S.R = null;
+  if (S.round < S.rounds.length - 1) {
+    S.round++;
+    setSens(S.rounds[S.round].sens); setPhase('between', now);
+    sfx.round(); updateHud(); comparisonCard();
+    return;
+  }
+  setPhase('result', now);
+  if (document.pointerLockElement) document.exitPointerLock();
+  el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = el.card.hidden = true;
+  const winner = c.badFrames ? '화면 지연 · 비교 보류' : benchmark.compareBlocks(c.blocks);
+  const title = typeof winner === 'number' ? `두 번 모두 앞선 감도 ${fmtSens(S.game, c.values[winner])}` : winner;
+  const rows = c.blocks.map((b, i) => `<tr><td>${i + 1}</td><td>${c.labels[b.slot]} · ${fmtSens(S.game, c.values[b.slot])}</td><td>${b.first} / ${b.n}</td><td>${b.hits} / ${b.n}</td><td>${Math.round(b.ms)} ms</td></tr>`).join('');
+  el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${S.game.name} · ${S.dpi} DPI · 같은 과제 감도 비교</p><h2>${title}</h2></div></div>
+    <p>첫 두 구간과 마지막 두 구간은 감도 순서를 바꿔 비교했습니다. 각 쌍에서 두 감도는 같은 표적을 서로 다른 순서로 만났습니다.</p>
+    <div class="tbl"><table><thead><tr><th>구간</th><th>감도</th><th>첫 클릭 명중</th><th>최종 명중</th><th>평균 소요 시간</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="fine">시간에는 놓친 표적의 제한 시간도 포함합니다. 두 번 모두 첫 클릭을 더 많이 맞히거나 평균 시간이 5% 이상 짧고, 다른 지표도 같거나 좋아야 우세로 표시합니다. 한 구간에서 절반 미만을 맞히면 판단을 보류합니다. 이 비교는 이번 정지 표적 과제에만 적용됩니다.</p>
+    <div class="actions"><button id="btnComparisonBack" class="primary" type="button">8라운드 결과로 돌아가기</button></div>`;
+  $('btnComparisonBack').addEventListener('click', () => {
+    S = c.parent;
+    el.resultSheet.replaceChildren(c.page);
+    $('btnCompare')?.focus();
+  });
+  el.result.hidden = false; el.result.scrollTop = 0;
 }
 
 // ═════════════ 트래킹 연습 ═════════════
@@ -2013,26 +2083,27 @@ function trkFinish(now) {
   sfx.round();
   saved.track = saved.track || {};
   const hist = (saved.track[g.id] || []).filter(h => h && typeof h.on === 'number');
-  const settings = { sens: S.sens, dpi: S.dpi, yaw: g.yaw, fov: S.fov, rad: T.rad, inputScale: inK() };
+  const complete = T.res.every(r => r.hasMovement);
+  const settings = { sens: S.sens, dpi: S.dpi, yaw: g.yaw, fov: S.fov, rad: T.rad, inputScale: inK(), raw: G.rawInput };
   const near = hist.filter(h => Object.keys(settings).every(key => h[key] === settings[key]));
   const prevAvg = near.length ? near.reduce((a, h) => a + h.on, 0) / near.length : null;
-  if (!G.sim) { saved.track[g.id] = hist.concat({ at: Date.now(), ...settings, on: o.on, off: o.off, lag: o.lag, gain: o.gain }).slice(-12); store.save(saved); }
-  const rows = T.res.map(r => `<tr><td>${r.name} (좌우 최대 ${r.V}°/초)</td><td>${r.on}%</td><td>${r.off}%</td><td>${r.lag > 0 ? '앞섬 ' : r.lag < 0 ? '뒤처짐 ' : ''}${Math.abs(r.lag).toFixed(1)}°</td><td>${Math.round(r.gain * 100)}%</td><td>${r.best}초</td></tr>`).join('');
-  const cmp = prevAvg == null ? '같은 설정으로 마친 첫 기록입니다. 같은 조건으로 두세 번 더 하면 비교할 수 있어요.' : `같은 설정의 지난 ${near.length}번 평균 ${prevAvg.toFixed(1)}% → 이번 ${o.on}% (${fmtPct(o.on - prevAvg, 1).replace('%', '%p')})`;
-  const advice = trkAdvice(o, T.res).map(t => `<li>${t}</li>`).join('');
+  if (!G.sim && complete) { saved.track[g.id] = hist.concat({ at: Date.now(), ...settings, on: o.on, off: o.off, lag: o.lag, gain: o.gain }).slice(-12); store.save(saved); }
+  const rows = T.res.map(r => `<tr><td>${r.name} (좌우 최대 ${r.V}°/초)</td>${r.hasMovement ? `<td>${r.on}%</td><td>${r.off}%</td><td>${r.lag > 0 ? '앞섬 ' : r.lag < 0 ? '뒤처짐 ' : ''}${Math.abs(r.lag).toFixed(1)}°</td><td>${Math.round(r.gain * 100)}%</td><td>${r.best}초</td>` : '<td colspan="5">조준 움직임 없음</td>'}</tr>`).join('');
+  const cmp = !complete ? '움직임이 없는 구간이 있어 전체 점수와 이전 기록 비교를 보류합니다.' : prevAvg == null ? '같은 설정으로 마친 첫 기록입니다. 같은 조건으로 두세 번 더 하면 비교할 수 있어요.' : `같은 설정의 지난 ${near.length}번 평균 ${prevAvg.toFixed(1)}% → 이번 ${o.on}% (${fmtPct(o.on - prevAvg, 1).replace('%', '%p')})`;
+  const advice = complete ? trkAdvice(o, T.res).map(t => `<li>${t}</li>`).join('') : '<li>마우스를 움직여 표적을 따라간 뒤 다시 비교해 주세요.</li>';
   el.resultSheet.innerHTML = `
     <div class="res-head">
       <div>
         <p class="eyebrow">${g.name} · ${S.dpi} DPI · ${g.arenaName} · 트래킹 연습</p>
         <h2>표적 위에 머문 시간</h2>
-        <div class="hero"><span class="num">${o.on}%</span></div>
+        <div class="hero"><span class="num">${complete ? o.on + '%' : '측정 보류'}</span></div>
         <p class="sub">${cmp}</p>
       </div>
       <div class="kpis">
         <div><small>사용한 감도</small><b>${fmtExact(g, S.sens)}${g.unit || ''}</b></div>
-        <div><small>평균 중심 거리</small><b>표적 반지름의 ${o.off}%</b></div>
+        ${complete ? `<div><small>평균 중심 거리</small><b>표적 반지름의 ${o.off}%</b></div>
         <div><small>가장 길게 이어서</small><b>${o.best}초</b></div>
-        <div><small>좌우 조준 속도 / 표적 속도</small><b>${Math.round(o.gain * 100)}%</b></div>
+        <div><small>좌우 조준 속도 / 표적 속도</small><b>${Math.round(o.gain * 100)}%</b></div>` : ''}
       </div>
     </div>
     <h3 class="sec">해석 (참고용)</h3>
@@ -2322,6 +2393,7 @@ function updateHud() {
   const g = S.game, sp = S.rounds[S.round];
   el.hudSens.textContent = fmtExact(g, S.sens) + (g.unit || '');
   el.hudCm.textContent = `${cm360(g, S.sens, S.dpi).toFixed(1)} cm / 360°`;
+  if (S.comparison) { el.hudSens.textContent = '비공개'; el.hudCm.textContent = ''; }
   el.hudRound.textContent = `라운드 ${S.round + 1} / ${S.rounds.length} · ${sp.name}`;
   [...el.hudPips.children].forEach((li, i) => { li.className = i < S.round ? 'done' : i === S.round ? 'now' : ''; });
   if (S.trk) {
@@ -2340,11 +2412,12 @@ function flashHit() {
 }
 
 const NOTE_WORD = { ok: '정상 범위', accurate: '첫 클릭 안정', edge: '못 미침 · 감도 유지', wait: '조금 벗어남 · 불확실', loose: '들쭉날쭉 · 불확실', warm: '워밍업 · 감도 유지', habit: '손버릇으로 봄', over: '감도 높음', under: '감도 낮음', few: '자료 부족', miss: '명중 부족', fps: '화면 느림 · 보류',
-  probe: '감도 올려 시험', probeWait: '같은 감도로 관찰', probeKept: '개선이 이어짐', restore: '시험 전 감도로 복귀' };
+  direction: '방향별 쏠림 · 보류', probe: '감도 올려 시험', probeWait: '같은 감도로 관찰', probeKept: '개선이 이어짐', restore: '시험 전 감도로 복귀' };
 const noteWord = h => h.fine ? (h.delta > 0 ? '미세 영점 상향' : '미세 영점 하향') : NOTE_WORD[h.note];
 const BAND_TEXT = `${Math.round(-TUNE.LO * 100)}% 못 미침 ~ ${Math.round(TUNE.HI * 100)}% 지나침`;
 const biasWord = b => Math.abs(b) < 0.005 ? '정확' : `${b > 0 ? '지나침' : '못 미침'} ${(Math.abs(b) * 100).toFixed(Math.abs(b) < 0.0995 ? 1 : 0)}%`;
 function biasText(h) {
+  if (h.note === 'direction') return '같은 감도에서 어떤 방향은 반복해서 지나치고 다른 방향은 못 미쳤습니다. 이번 라운드에서는 감도를 유지합니다.';
   if (h.note === 'miss') return '맞힌 표적이 절반 미만이라 이 라운드에서는 감도 조정을 보류합니다.';
   if (h.movingOnly && Math.abs(h.delta) >= 0.0005) return `움직이는 표적의 초탄 추적 탄착 편향과 앞선 라운드 누적 영점을 결합해 감도를 ${(Math.abs(Math.expm1(h.delta)) * 100).toFixed(2)}% 미세 ${h.delta > 0 ? '높입니다' : '낮춥니다'}.`;
   if (h.note === 'few') return h.movingOnly ? '움직이는 표적은 초기 탐색 구간에서는 감도 판단에 쓰지 않고 그대로 둡니다.' : '첫 움직임을 잴 수 있는 표적이 모자라 감도를 그대로 둡니다.';
@@ -2437,10 +2510,10 @@ function showResult() {
   const refRec = rec ?? again, refSet = set ?? refRec;
   const chg = (refSet / start - 1) * 100, cm = cm360(g, refSet, dpi), rerunExact = Math.abs(again / refSet - 1) > 1e-7;
   const stepOff = Math.abs(refSet / refRec - 1), stepped = !apart && stepOff > 0.004;
-  const noData = !X && H.every(h => h.note === 'few');   // 첫 움직임을 잴 수 있었던 라운드가 하나도 없다
+  const noData = !X && H.every(h => !h.aimed && !h.movUsable && !h.clicks);
   const sure = confirmed;
   const moving = H.slice(-3, -1).some(h => Math.abs(h.delta) >= TUNE.STABLE);
-  const verdict = conf.note === 'ok' ? '통과' : conf.note === 'accurate' ? '첫 클릭 안정 · 통과' : conf.note === 'habit' ? '손버릇으로 봄' : conf.note === 'few' ? '자료 부족' : conf.note === 'miss' || conf.note === 'loose' || conf.note === 'edge' || conf.note === 'fps' ? '판단 보류' : '더 맞춰야 함';
+  const verdict = conf.note === 'direction' ? '방향별 쏠림 · 보류' : conf.note === 'ok' ? '통과' : conf.note === 'accurate' ? '첫 클릭 안정 · 통과' : conf.note === 'habit' ? '손버릇으로 봄' : conf.note === 'few' ? '자료 부족' : conf.note === 'miss' || conf.note === 'loose' || conf.note === 'edge' || conf.note === 'fps' ? '판단 보류' : '더 맞춰야 함';
   const fpsAvg = S.fps.n > 30 ? S.fps.n * 1000 / S.fps.sum : (conf.fps || 0);
   const endText = apart ? rangeEndFormatter(g, range[0], range[1]) : v => fmtExact(g, v);
   const rangeText = apart ? range.map(endText).join(' ~ ') : '';
@@ -2452,6 +2525,7 @@ function showResult() {
     : `시작 감도 <b>${fmtSens(g, start)}</b>보다 <b>${Math.abs(chg).toFixed(2)}% ${chg > 0 ? '높은' : '낮은'}</b> 정밀 보정 값입니다.` + (sure && g.uiDec != null && g.uiDec < g.dec ? ` <small style="display:block;margin-top:3px;color:var(--muted)">콘솔·설정 파일·직접 입력 시 <b>${fmtSens(g, refSet)}</b>, 게임 내 기본 슬라이더(${g.uiStep}${g.unit || ''} 단위) 반올림 시 <b>${refRec.toFixed(g.uiDec)}${g.unit || ''}</b></small>` : '');
   const confHead = X ? '교차 측정의 8라운드 확인' : '8라운드 확인';
   const confLine = conf.note === 'few' ? '8라운드에서 첫 움직임을 잴 수 있는 표적이 모자라 확인하지 못했습니다. [이 감도로 한 번 더]를 해 주세요.'
+    : conf.note === 'direction' ? '8라운드에서 방향에 따라 지나침과 못 미침이 반복됐습니다. 전체 감도 추천을 보류합니다. 아래 방향별 기록에서 최종 확인 라운드를 선택해 보세요.'
     : conf.note === 'miss' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 거리는 이렇게 재졌지만 표적 ${conf.n}개 가운데 <b>${conf.hits}개</b>만 맞혔습니다. 표적을 절반도 맞히지 못했으므로 통과로 보지 않고 판단을 보류합니다. [이 감도로 한 번 더]를 해 주세요.`
     : conf.note === 'fps' ? `${confHead} · 측정하는 동안 화면이 1초에 평균 <b>${Math.round(conf.fps || fpsAvg || 30)}장</b>으로 느리게 그려져 첫 움직임과 미세 보정을 정확히 구분하기 어렵습니다. 추천을 보류하니 다른 프로그램을 닫거나 화질을 [낮음]으로 바꾸고 다시 해 주세요.`
     : conf.note === 'loose' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. ${conf.split ? '못 미친 표적과 지나친 표적이 두 갈래로 크게 갈려' : `표적마다 차이가 커서(측정 오차 ±${(conf.se * 100).toFixed(1)}%)`} 정상 범위(${BAND_TEXT}) 안인지 밖인지 가릴 수 없어 판단을 보류합니다. [이 감도로 한 번 더]를 해 주세요.`
@@ -2494,7 +2568,7 @@ function showResult() {
   const rows = H.map(h => {
     const d = (h.next / h.sens - 1) * 100;
     const judge = h.movingOnly ? (Math.abs(d) >= 0.02 ? '이동 추적 미세 보정' : '판단에 안 씀') : !h.confirm ? noteWord(h) : h.note === 'ok' ? '확인 통과' : h.note === 'accurate' ? '첫 클릭 안정 · 통과' : h.note === 'habit' ? '손버릇으로 봄' : h.note === 'few' ? '자료 부족'
-      : h.note === 'miss' ? '명중 부족 · 보류' : h.note === 'fps' ? '화면 느림 · 보류' : h.note === 'loose' ? '들쭉날쭉 · 보류' : h.note === 'edge' ? '못 미침 · 보류' : '범위 벗어남';
+      : h.note === 'direction' ? '방향별 쏠림 · 보류' : h.note === 'miss' ? '명중 부족 · 보류' : h.note === 'fps' ? '화면 느림 · 보류' : h.note === 'loose' ? '들쭉날쭉 · 보류' : h.note === 'edge' ? '못 미침 · 보류' : '범위 벗어남';
     const chgCell = h.confirm ? '확인만' : Math.abs(d) < 0.02 ? '그대로' : fmtPct(d, 2) + (h.note === 'habit' || h.note === 'restore' ? ' (되돌림)' : '');
     const bCell = h.movingOnly ? (h.movUsable ? `이동 ${biasWord(h.movBias)}` : '-') : (h.note === 'few' ? '-' : biasWord(h.bias));
     return `<tr><td>${h.round + 1}. ${h.name}</td><td>${fmtExact(g, h.sens)}</td><td>${h.hits} / ${h.n}</td><td>${h.n ? `${h.firstHits} / ${h.n}` : '-'}</td><td>${h.clicks ? Math.round(h.clickOff * 100) + '%' : '-'}</td><td>${bCell}</td><td>${judge}</td><td>${chgCell}</td></tr>`;
@@ -2507,15 +2581,21 @@ function showResult() {
   // 같은 게임·같은 DPI로 지금까지 잰 값 (전체 기록은 모두 보여 주고, 추천 평균은 8라운드를 통과한 판으로만 계산한다)
   const my = (saved.games || {})[g.id] || {};
   const aimSummary = summarizeAimRun(H);
+  const comparisonValues = (apart ? setRange : [roundToStep(g, start), refSet]);
+  const canCompare = (sure || apart) && comparisonValues[0] !== comparisonValues[1];
+  const comparisonLabels = apart ? ['낮은 후보', '높은 후보'] : ['시작 설정', '추천 후보'];
+  const cfg = S.cfg;
+  const conditions = JSON.stringify([S.fov, cfg.size, cfg.dist, cfg.count, cfg.style, cfg.speed, cfg.tune, G.rawInput, inK()]);
   const runs = [...(my.runs || []), {
     rev: REC.rev, firstBasis: REC.firstBasis,
-    sens: fin, dpi, yaw: g.yaw, at: Date.now(), note: conf.note, cross: !!X,
+    sens: fin, dpi, yaw: g.yaw, at: Date.now(), note: conf.note, cross: !!X, conditions,
     aimScore: aimSummary.lateScore, totalScore: aimSummary.totalScore,
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
   }].slice(-8);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
-  const passSame = same.filter(r => passed(r.note));
+  const comparable = same.filter(r => r.conditions === conditions);
+  const passSame = comparable.filter(r => passed(r.note));
   const menuSens = sure ? again : passA ? X.fin : (my.sens ?? runStart);
   let runsHtml = '';
   if (same.length) {
@@ -2536,7 +2616,7 @@ function showResult() {
     }
     runsHtml = `<h3 class="sec">지금까지 잰 값 · ${same.length}번 (${g.name}, ${dpi} DPI)</h3>
       <div class="runs">${same.map((r, i) => `<span${i === same.length - 1 ? ' class="now"' : ''}>${fmtExact(g, r.sens)}${!r.note ? ' (판정 기록 없음)' : passed(r.note) ? '' : judged(r.note) ? ' (미통과)' : ' (판단 보류)'}</span>`).join('')}<button type="button" class="ghost sm" id="btnClearRuns">기록 지우기</button></div>
-      <p class="fine">${avgLine}</p>`;
+      <p class="fine">과제·시야각·입력 조건이 같은 기록 ${comparable.length}개 기준입니다. ${avgLine}</p>`;
   }
   const preferred = my.crossDir === -1 ? 1 : -1;
   const cs = X ? 0 : crossStart(g, dpi, runStart, fin, preferred), canCross = !X && okB && crossFar(fin, cs);
@@ -2593,12 +2673,17 @@ function showResult() {
       </div>
     </div>
     <p class="confirm">${confLine}</p>
+    ${canCompare ? '<button class="primary" type="button" id="btnCompare">두 감도를 같은 과제로 비교 · 32개 표적</button>' : ''}
     ${crossHtml}
     ${sure ? `<p class="fine">이 측정으로 가릴 수 없는 범위는 <b>${fmtExact(g, rLo)} ~ ${fmtExact(g, rHi)}</b>(±${(half * 100).toFixed(0)}%)입니다. 이 안에서는 어느 값이 더 낫다고 말할 수 없으니, 써 보고 편한 쪽으로 옮겨도 됩니다.</p>` : ''}
     ${moving ?'<p class="fine">6~7라운드에도 감도가 3.5% 넘게 바뀌었습니다. 결과가 아직 안정되지 않았다면 한 번 더 확인해 보세요.</p>' : ''}
     ${rounded}${exactTip}
     ${envHtml}
-    ${buildPrecisionTunePanel(g, H, S.ctl, fin, refRec, refSet, rangeText)}
+    ${(sure && passB || apart) ? buildPrecisionTunePanel(g, H, S.ctl, fin, refRec, refSet, rangeText) : ''}
+    <h3 class="sec">8방향 첫 조준 기록</h3>
+    <label>측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round + 1}. ${h.name} · 감도 ${fmtExact(g, h.sens)}</option>`).join('')}</select></label>
+    <div id="directionTable" class="tbl"></div>
+    <p class="fine">정지 표적만 집계합니다. 첫 조준 오차는 표적 거리 대비 지나침(+)·못 미침(−)의 중앙값입니다. 유효 움직임 3개부터 표시합니다. 전체 기록에는 서로 다른 감도와 크기의 표적이 섞일 수 있습니다.</p>
     <div id="aimDash"></div>
     <div class="viz" id="viz"></div>
     <h3 class="sec">라운드별 기록</h3>
@@ -2627,7 +2712,16 @@ function showResult() {
   }
   const tipBase = okB ? '7라운드까지 맞추고 8라운드에서 확인한 값' : '7라운드까지 맞춘 값 · 8라운드에서는 판단을 내리지 못함';
   const chartSens = apart ? fin : refSet, chartLabel = sure ? '추천' : '종료';
-  renderAimDashboard($('aimDash'), g, H, same, aimSummary);
+  const directionRound = $('directionRound');
+  const drawDirections = () => {
+    const trials = directionRound.value === '' ? aimSummary.allTrials : H[Number(directionRound.value)].trials;
+    const rows = benchmark.directionProfile(trials).map(d => `<tr><td>${d.name}</td><td>${d.targets}</td><td>${d.targets ? d.firstHits + ' / ' + d.targets : '—'}</td><td>${d.n}</td><td>${d.median == null ? '자료 부족' : fmtPct(d.median * 100, 1)}</td></tr>`).join('');
+    $('directionTable').innerHTML = `<table><thead><tr><th>표적 방향</th><th>표적 수</th><th>첫 클릭 명중</th><th>유효 움직임</th><th>첫 조준 오차</th></tr></thead><tbody>${rows}</tbody></table>`;
+  };
+  directionRound.addEventListener('change', drawDirections);
+  drawDirections();
+  if (canCompare) $('btnCompare').addEventListener('click', () => startComparison(comparisonValues, comparisonLabels));
+  if (aimSummary.totClicks) renderAimDashboard($('aimDash'), g, H, comparable, aimSummary);
   drawChart($('viz'), g, H, chartSens, noData ? '잴 수 있는 첫 움직임이 없어 시작 감도를 그대로 적은 것'
     : apart ? `교차 측정의 8라운드 확인값 ${endText(fin)} (처음 측정 ${endText(X.fin)}과 벌어져 후보 범위로 표시)`
     : X && pick !== 'middle' ? `${pick === 'first' ? '처음' : '교차'} 측정의 종료값${stepped ? ' · 설정 단위에 맞춤' : ''}`
@@ -2803,7 +2897,7 @@ function buildHitMapPanel(H, sum) {
     if (isLate) { lN++; lSum += rRatio; if (rRatio <= 0.5) lBull++; if (rRatio <= 1) lHit++; }
     else { eN++; eSum += rRatio; if (rRatio <= 0.5) eBull++; if (rRatio <= 1) eHit++; }
   }
-  const eMean = eN ? eSum / eN : 0.85, lMean = lN ? lSum / lN : 0.7;
+  const eMean = eN ? eSum / eN : 0, lMean = lN ? lSum / lN : 0;
   const S = 240, C = 120, R1 = 76; // 1.0R = 76px, 1.45R = 110px
   const rEarlyPx = clamp(eMean * R1, 8, 108).toFixed(1), rLatePx = clamp(lMean * R1, 8, 108).toFixed(1);
   const dotsSvg = pts.map(p => {
@@ -2832,8 +2926,8 @@ function buildHitMapPanel(H, sum) {
       <text x="${(C + R1 * 0.72 + 4).toFixed(1)}" y="${(C - R1 * 0.72 - 4).toFixed(1)}" text-anchor="start" font-size="9.5" fill="rgba(255,255,255,.55)">명중선(100%)</text>
     </svg>
     <div class="dash-legend" style="justify-content:center">
-      <span><i style="background:#338ced"></i>초반(1~4R) 평균 ${Math.round(eMean * 100)}%</span>
-      <span><i style="background:#35ffb0"></i>후반(5~8R) 평균 ${Math.round(lMean * 100)}%</span>
+      <span><i style="background:#338ced"></i>초반(1~4R) 평균 ${eN ? Math.round(eMean * 100) + '%' : '자료 없음'}</span>
+      <span><i style="background:#35ffb0"></i>후반(5~8R) 평균 ${lN ? Math.round(lMean * 100) + '%' : '자료 없음'}</span>
     </div>
     <p class="fine" style="margin-top:8px;text-align:center">
       정중앙(반지름 50% 안) 명중: 초반 <b>${eBullPct}%</b> → 후반 <b>${lBullPct}%</b>
@@ -2862,7 +2956,7 @@ function buildDistancePanel(H, sum) {
     const avgMs = hitList.length ? Math.round(hitList.reduce((a, t) => a + t.time, 0) / hitList.length) : 0;
     const prList = b.list.filter(t => t.primary && t.primary.D > 1);
     const meanBias = prList.length ? prList.reduce((a, t) => a + t.primary.err / t.primary.D, 0) / prList.length : 0;
-    const bTxt = b.id === 'move' ? '' : ` · 첫 움직임 ${biasWord(meanBias)}`;
+    const bTxt = b.id === 'move' || !prList.length ? '' : ` · 첫 움직임 ${biasWord(meanBias)}`;
     return `<div class="dist-row">
       <div class="dist-top"><b>${b.name}</b><span>첫 클릭 명중 <b>${fRate}%</b> (${fHits}/${n}) · ${avgMs ? (avgMs / 1000).toFixed(2) + '초' : '-'}${bTxt}</span></div>
       <div class="dist-bar"><i style="width:${clamp(fRate, 0, 100)}%;background:${b.color}"></i></div>
@@ -2882,7 +2976,7 @@ function buildDistancePanel(H, sum) {
     lines.push(`후반(6~8R) 기준 에임 점수는 <b>${sum.lateScore}점</b>, 첫 클릭 명중률은 <b>${sum.lateFirstRate}%</b>입니다.`);
   }
   if (sum.dTime <= -25 && sum.earlyTime > 0) {
-    lines.push(`감도가 손에 맞으면서 과녁 제압 시간이 초반보다 <b>${Math.abs(sum.dTime)}ms 빨라졌습니다</b>(${sum.earlyTime}ms → ${sum.lateTime}ms).`);
+    if (sum.lateTime > 0) lines.push(`명중한 표적의 평균 소요 시간은 ${sum.earlyTime}ms에서 ${sum.lateTime}ms로 줄었습니다.`);
   }
   const activeBuckets = buckets.filter(b => b.list.length >= 3).map(b => {
     const cList = b.list.filter(t => t.click);
@@ -2899,12 +2993,11 @@ function buildDistancePanel(H, sum) {
     <h4>거리 · 과녁 유형별 에임 성적표</h4>
     <p class="cap">과녁 각도 거리와 움직임에 따른 첫 클릭 명중률 및 평균 제압 시간입니다.</p>
     <div class="dist-rows">${rowsHtml}</div>
-    <div class="dash-coach"><b>에임 상승 분석 요약</b><br>${lines.join(' ')}</div>`;
+    <div class="dash-coach"><b>이번 측정 요약</b><br>${lines.join(' ')} 초반과 후반은 과제와 난이도가 다릅니다. 두 감도의 성능은 같은 과제에서 비교하세요.</div>`;
 }
 
 function renderAimDashboard(box, g, H, sameRuns, sum) {
   if (!box) return;
-  const grade = sum.lateScore >= 88 ? 'S 등급 · 최상급 에임' : sum.lateScore >= 80 ? 'A+ 등급 · 정밀 수렴' : sum.lateScore >= 72 ? 'A 등급 · 안정적' : sum.lateScore >= 62 ? 'B+ 등급 · 적응 완료' : 'B 등급 · 감도 적응 중';
   const badgeScore = sum.dScore > 0 ? `<span class="delta up">▲ +${sum.dScore}점</span>` : sum.dScore < -2 ? `<span class="delta down">▼ ${sum.dScore}점</span>` : `<span class="delta flat">유지 (${sum.dScore >= 0 ? '+' : ''}${sum.dScore}점)</span>`;
   const badgeFirst = sum.dFirstRate > 0.5 ? `<span class="delta up">▲ +${sum.dFirstRate}%p</span>` : sum.dFirstRate < -1.5 ? `<span class="delta down">▼ ${sum.dFirstRate}%p</span>` : `<span class="delta flat">유지</span>`;
   const badgeTime = sum.dTime <= -15 ? `<span class="delta up">▲ ${Math.abs(sum.dTime)}ms 단축</span>` : sum.dTime >= 25 ? `<span class="delta down">+${sum.dTime}ms</span>` : `<span class="delta flat">유지</span>`;
@@ -2913,8 +3006,8 @@ function renderAimDashboard(box, g, H, sameRuns, sum) {
   box.innerHTML = `
     <div class="dash-wrap">
       <div class="dash-head">
-        <h3>에임 상승 & 과녁 사격 데이터 대시보드</h3>
-        <span class="dash-grade">${grade} · 후반 ${sum.lateScore}점 (${sum.lateTp} bits/s)</span>
+        <h3>라운드별 속도와 정확도</h3>
+        <span class="dash-grade">후반 과제 점수 ${sum.lateScore} / 100</span>
       </div>
       <div class="dash-cards">
         <div class="dash-card">

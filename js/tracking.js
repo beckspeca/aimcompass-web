@@ -17,7 +17,7 @@ function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
   }
   function trkNew(d, rad) {
     const c = { V: d.V, dur: d.dur, rad, a1: Math.random() * 6.283, a2: Math.random() * 6.283, a3: Math.random() * 6.283, t: 0, ty: 0, tp: 0, ly: 0,
-      tot: 0, on: 0, off: 0, lagS: 0, lagW: 0, latS: 0, aimTravel: 0, targetTravel: 0, run: 0, best: 0, hudT: 0, hit: false };
+      tot: 0, on: 0, off: 0, lagS: 0, lagW: 0, latS: 0, aimTravel: 0, targetTravel: 0, run: 0, best: 0, hudT: 0, hit: false, lastPitch: 3, hasMovement: false };
     const p0 = trkPos(c, 0); c.ty = p0.y; c.tp = p0.p;
     return c;
   }
@@ -30,6 +30,7 @@ function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
     const wy = wrap180(yaw), cosP = Math.cos(c.tp * RAD);
     const sampleMs = Math.min(elapsed, c.t - TRK_GRACE);
     if (sampleMs > 0) {
+      if (wy !== c.ly || pitch !== c.lastPitch) c.hasMovement = true;
       const d = angDist(yaw, pitch, c.ty, c.tp), tv = (c.ty - py) * cosP / (elapsed / 1000), av = wrap180(wy - c.ly) * Math.cos(pitch * RAD) / (elapsed / 1000);
       c.tot += sampleMs; c.off += d / c.rad * sampleMs;
       c.hit = d <= c.rad;
@@ -39,12 +40,12 @@ function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
       c.aimTravel += Math.abs(av) * sampleMs / 1000;
       c.targetTravel += Math.abs(tv) * sampleMs / 1000;
     }
-    c.ly = wy;
+    c.ly = wy; c.lastPitch = pitch;
     return c.t >= c.dur;
   }
   function trkSummary(c, d) {
     const tot = Math.max(1, c.tot);
-    return { name: d.name, V: d.V, on: +(c.on / tot * 100).toFixed(1), off: +(c.off / tot * 100).toFixed(0), lag: c.lagW ? +(c.lagS / c.lagW).toFixed(2) : 0,
+    return { name: d.name, V: d.V, hasMovement: c.hasMovement, on: +(c.on / tot * 100).toFixed(1), off: +(c.off / tot * 100).toFixed(0), lag: c.lagW ? +(c.lagS / c.lagW).toFixed(2) : 0,
       lat: +(c.latS / tot).toFixed(2), gain: c.targetTravel ? +(c.aimTravel / c.targetTravel).toFixed(2) : 0, best: +(c.best / 1000).toFixed(1), rad: c.rad, tot, lagSum: c.lagS, lagMs: c.lagW, aimTravel: c.aimTravel, targetTravel: c.targetTravel };
   }
   function trkOverall(res) {

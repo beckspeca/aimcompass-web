@@ -35,7 +35,7 @@
 <section id="menu">
   <div class="panel">
     <h1>감도 찾기 <em>3D</em></h1>
-    <p class="lead">표적을 맞히는 8라운드 동안 첫 조준이 표적을 얼마나 지나치거나 못 미치는지 재서, 감도가 손에 안 맞으면 맞는 쪽으로 자동으로 고쳐 줍니다.</p>
+    <p class="lead">8라운드 동안 첫 조준이 표적을 얼마나 지나치거나 못 미치는지 측정합니다. 방향별 기록을 보고, 시작 감도와 추천 후보가 다르면 같은 표적으로 두 값을 비교해 보세요.</p>
 
     <h2><span>1</span>게임 선택</h2>
     <div id="games" class="games" role="group" aria-label="게임 선택"></div>
@@ -164,9 +164,9 @@
       <li>트래킹 연습에서는 입력한 감도로 이동 표적을 따라갑니다. 느림·보통·빠름 세 구간에서 표적 위에 머문 시간을 확인하세요.</li>
       <li>평소 게임할 때처럼 편한 자세로, 표적을 보자마자 한 번에 조준해서 쏘세요.</li>
       <li>게임할 때 쓰는 모니터와 마우스로, PC의 크롬이나 엣지에서 전체 화면으로 하세요. 전체 3~4분 걸립니다.</li>
-      <li>화면이 느리면 화질이 자동으로 낮아집니다. 화질은 측정 결과에 영향을 주지 않습니다.</li>
+      <li>프레임이 낮으면 화질이 자동으로 낮아집니다. 측정 중 화면이 끊기면 감도 판단을 보류할 수 있습니다.</li>
     </ul>
-    <p class="env" id="verInfo"><span id="verRev"></span>판 · 초정밀 다중 사격 신호 감도 역산 엔진(0.001 단위 미세 수렴) 및 에임 상승 대시보드가 포함되어 있습니다.</p>
+    <p class="env" id="verInfo"><span id="verRev"></span>판 · 게임 감도는 결과를 보고 게임 안에서 직접 설정하세요. <a href="https://github.com/beckspeca/aimcompass-web#측정-근거">측정 근거</a></p>
     <div class="recrow" id="menuRec" hidden>
       <button id="btnMenuRecSave" class="ghost sm" type="button">지난 측정 기록 저장</button>
       <button id="btnMenuRecClear" class="ghost sm" type="button">보관 기록 비우기</button>
@@ -203,7 +203,8 @@
 </section>
 
 <script src="js/vendor/three.min.js"></script>
-<script src="js/tracking.js?v=79b5b504e0"></script>
-<script src="js/app.js?v=78cd4befbb"></script>
+<script src="js/benchmark.js?v=faa5db1286"></script>
+<script src="js/tracking.js?v=70a2cd8ef5"></script>
+<script src="js/app.js?v=29495e2012"></script>
 </body>
 </html>
