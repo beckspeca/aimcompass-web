@@ -734,7 +734,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.8';
+const APP_REV = '6.9';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -839,7 +839,7 @@ const recStore = {
   async refresh() {
     const gen = this.gen;
     const ok = d => !!d && gen === this.gen && (d.del || '') === this.delMark();
-    const take = d => { if (!ok(d)) return; REC.runs = restoreRecRuns(REC.runs, null, d, S?.rec); REC.cal = recMergeCal(REC.cal, d.cal); };
+    const take = d => { if (!ok(d)) return; REC.runs = restoreRecRuns(REC.runs, null, d, S?.rec ?? S?.comparison?.parent.rec); REC.cal = recMergeCal(REC.cal, d.cal); };
     const takeBak = () => { let b = null; try { b = JSON.parse(localStorage.getItem('aimfit.rec.bak')); } catch (e) {} take(b); };
     takeBak();
     if (this.state === 'failed' || this.suspect) { syncMenuRec(); return; }
@@ -967,7 +967,7 @@ const recStore = {
     };
     const apply = db => {
       if (epoch !== this.readEpoch || G.sim) return;
-      REC.runs = restoreRecRuns(REC.runs, bak, db, S?.rec);
+      REC.runs = restoreRecRuns(REC.runs, bak, db, S?.rec ?? S?.comparison?.parent.rec);
       // 보조 사본이 비어 있지 않아도 IndexedDB의 더 최근 확인값을 건너뛰지 않는다.
       REC.cal = recMergeCal(REC.cal, bak?.cal, db?.cal);
       syncMenuRec();
@@ -1190,6 +1190,7 @@ function buildMenu() {
   for (const i of [el.inDpi, el.inSens, el.inFov, el.inYaw]) i.addEventListener('input', onInput);
   el.btnStart.addEventListener('click', () => startRun());
   el.btnTrack.addEventListener('click', () => startTrack());
+  $('btnControl').addEventListener('click', () => startRun(performance.now(), { control: true }));
   el.optSound.checked = saved.sound !== false; G.soundOn = el.optSound.checked;
   el.optSound.addEventListener('change', () => { G.soundOn = el.optSound.checked; saved.sound = G.soundOn; store.save(saved); });
   el.optFull.checked = saved.full !== false;
@@ -1272,7 +1273,7 @@ function readInputs() {
 function onInput() {
   const v = readInputs();
   el.menuError.hidden = !v.err; el.menuError.textContent = v.err;
-  el.btnStart.disabled = el.btnTrack.disabled = !!v.err;
+  el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = !!v.err;
   if (v.err) { el.derived.textContent = ''; return; }
   el.derived.innerHTML = `지금 설정이면 한 바퀴(360°) 도는 데 마우스를 <b>${cm360(v.game, v.sens, v.dpi).toFixed(1)} cm</b> 움직입니다.`;
   setFov(v.game, v.fov);
@@ -1301,7 +1302,7 @@ function startRun(now = performance.now(), opt = {}) {
     return;
   }
   const cfg = G.sim ? normCfg(opt.cfg || DEFAULT_CFG) : readCfg();
-  if (!G.sim) {
+  if (!G.sim && !opt.control) {
     saved.gameId = v.game.id; saved.dpi = v.dpi; saved.cfg = cfg; saved.games = saved.games || {};
     const old = saved.games[v.game.id] || {};
     saved.games[v.game.id] = { ...old, sens: opt.cross ? old.sens ?? v.sens : v.sens, fov: v.fov, yaw: v.game.yaw };
@@ -1316,6 +1317,11 @@ function startRun(now = performance.now(), opt = {}) {
   S.rec = recStart();
   if (S.rec) S.rec.cfg = cfg;
   buildArena(v.game.arena); setTargetColor(targetColorOf(v.game, cfg)); setFov(v.game, v.fov); hideTargets();
+  if (opt.control) {
+    if (S.rec) S.rec.kind = 'same-sensitivity';
+    startComparison([v.sens, v.sens], true);
+    return;
+  }
   el.menu.hidden = true; el.result.hidden = true; el.pause.hidden = true;
   el.hud.hidden = false; el.crosshair.hidden = false; el.hudHint.hidden = false;
   el.hudPips.innerHTML = S.rounds.map(() => '<li></li>').join('');
@@ -1353,6 +1359,8 @@ function spawnTarget(now) {
     const R = S.R, target = R.spec.targets[R.trials.length];
     S.yaw = 0; S.pitch = 12;
     R.trial = newTrial(now, 0, 12, target.yaw, target.pitch, target.rad, null, R.spec.timeout);
+    R.trial.targetId = target.id;
+    recSpawn(R.trial);
     placeTarget(0, target.yaw, target.pitch, target.rad, now, true);
     return;
   }
@@ -1510,6 +1518,7 @@ function flipMove(tr, now) {
 
 function closeTrial(now, hit) {
   const R = S.R, tr = R.trial, out = trialOut(tr, now, hit);
+  if (S.comparison) Object.assign(out, { targetId: tr.targetId, yaw: tr.ty, pitch: tr.tp });
   const [gx, gy] = planeOf(tr, tr.ty, tr.tp);
   out.direction = benchmark.sector(gx, gy);
   out.jam = tr.jam;
@@ -1606,17 +1615,18 @@ function comparisonCard() {
   el.card.hidden = false;
 }
 
-function startComparison(values, labels) {
+function startComparison(values, control = false) {
   const parent = S, page = document.createDocumentFragment();
-  page.append(...el.resultSheet.childNodes);
+  if (!control) page.append(...el.resultSheet.childNodes);
+  const labels = control ? ['설정 A', '설정 B'] : ['시작 감도', '비교 후보'];
   const halfV = camera.fov / 2, halfH = Math.atan(Math.tan(halfV * RAD) * camera.aspect) / RAD;
   const distance = Math.min(12 * parent.cfg.dist, halfH * 0.65, halfV * 0.65);
   const rounds = benchmark.comparisonPlan(values, distance, parent.cfg.size, Math.round(3000 / parent.cfg.speed));
-  S = { ...parent, rec: null, cross: null, hist: [], R: null, round: 0, rounds, yaw: 0, pitch: 12,
-    jams: 0, fps: { n: 0, sum: 0 }, comparison: { parent, page, values, labels, blocks: [], badFrames: false } };
+  S = { ...parent, rec: control ? parent.rec : null, cross: null, hist: [], R: null, round: 0, rounds, yaw: 0, pitch: 12,
+    jams: 0, fps: { n: 0, sum: 0 }, comparison: { parent, page, values, labels, control, blocks: [], badFrames: false } };
   setSens(rounds[0].sens);
   hideTargets();
-  el.result.hidden = true; el.pause.hidden = true;
+  el.menu.hidden = el.result.hidden = el.pause.hidden = true;
   el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = false;
   el.hudPips.innerHTML = rounds.map(() => '<li></li>').join('');
   setPhase('ready', performance.now());
@@ -1626,7 +1636,9 @@ function startComparison(values, labels) {
 function endComparisonBlock(now) {
   const c = S.comparison, R = S.R;
   c.blocks.push(benchmark.scoreBlock(R.spec, R.trials));
-  if (R.trials.some(t => t.jam) || !(analyzeRound(R.trials).fps >= TUNE.FPS_MIN)) c.badFrames = true;
+  const stats = analyzeRound(R.trials);
+  if (R.trials.some(t => t.jam) || !(stats.fps >= TUNE.FPS_MIN)) c.badFrames = true;
+  if (S.rec) recRoundEnd(stats, { sens: S.sens, delta: 0, adj: 0, note: 'same-sensitivity' });
   hideTargets(); S.R = null;
   if (S.round < S.rounds.length - 1) {
     S.round++;
@@ -1637,17 +1649,37 @@ function endComparisonBlock(now) {
   setPhase('result', now);
   if (document.pointerLockElement) document.exitPointerLock();
   el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = el.card.hidden = true;
-  const winner = c.badFrames ? '화면 지연' : benchmark.compareBlocks(c.blocks);
-  c.parent.blind = { winner, blocks: c.blocks };
-  const verdict = updateDecision(c.parent);
-  const title = `${verdict.status} · ${fmtSens(S.game, verdict.value)}`;
+  const blind = { ...benchmark.comparePaired(c.blocks, c.badFrames), blocks: c.blocks, values: c.values, mode: c.control ? 'AA' : 'AB', rev: APP_REV };
+  let title, reason;
+  if (c.control) {
+    title = '같은 감도의 측정 편차';
+    reason = `A와 B는 모두 ${fmtSens(S.game, c.values[0])}입니다. 두 설정 사이의 기록 차이는 같은 감도로 반복할 때 생긴 편차입니다.`;
+    if (blind.pairs.length) {
+      const bySlot = [0, 1].map(slot => c.blocks.filter(b => b.slot === slot));
+      const first = bySlot.map(group => group[0].first + group[1].first);
+      const ms = bySlot.map(group => (group[0].ms + group[1].ms) / 2);
+      reason += ` 이번 측정에서 첫 클릭 명중 수는 16개 중 ${Math.abs(first[0] - first[1])}개, 표적당 평균 시간은 ${Math.round(Math.abs(ms[0] - ms[1]))} ms 차이 났습니다.`;
+    }
+    recFinish({ blind, rec: null, set: c.values[0], confirmed: false });
+  } else {
+    c.parent.blind = blind;
+    const verdict = updateDecision(c.parent);
+    title = `${verdict.status} · ${fmtSens(S.game, verdict.value)}`;
+    reason = verdict.reason;
+  }
+  const label = w => Number.isInteger(w) ? c.labels[w] + ' 우세' : w;
+  const pairedText = blind.pairs.map((p, i) => `${i + 1}차 · ${c.labels[0]} ${p.wins[0]}개, ${c.labels[1]} ${p.wins[1]}개, 우열 보류 ${8 - p.wins[0] - p.wins[1]}개`).join('<br>');
   const rows = c.blocks.map((b, i) => `<tr><td>${i + 1}</td><td>${c.labels[b.slot]} · ${fmtSens(S.game, c.values[b.slot])}</td><td>${b.first} / ${b.n}</td><td>${b.hits} / ${b.n}</td><td>${Math.round(b.ms)} ms</td></tr>`).join('');
   el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${S.game.name} · ${S.dpi} DPI · 같은 과제 감도 비교</p><h2>${title}</h2></div></div>
-    <p>${verdict.reason}</p><p>첫 두 구간과 마지막 두 구간은 감도 순서를 바꿔 비교했습니다. 각 쌍에서 두 감도는 같은 표적을 서로 다른 순서로 만났습니다.</p>
+    <p>${reason}</p><h3 class="sec">같은 표적 16쌍 비교</h3>
+    <p>${pairedText ? pairedText + '<br>' : ''}6.8 판정 · ${label(blind.legacy)}<br>6.9 판정 · ${label(blind.winner)}</p>
     <div class="tbl"><table><thead><tr><th>구간</th><th>감도</th><th>첫 클릭 명중</th><th>최종 명중</th><th>평균 소요 시간</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="fine">시간에는 놓친 표적의 제한 시간도 포함합니다. 두 번 모두 첫 클릭을 더 많이 맞히거나 평균 시간이 5% 이상 짧고, 다른 지표와 최종 명중 수도 같거나 좋아야 우세로 표시합니다. 한 구간이라도 8개 중 6개 미만을 맞히면 데이터 부족입니다. 이 비교는 이번 정지 표적 과제에만 적용됩니다.</p>
-    <div class="actions"><button id="btnComparisonBack" class="primary" type="button">8라운드 결과로 돌아가기</button></div>`;
+    <p class="fine">놓친 표적은 제한 시간을 사용합니다. 같은 표적에서 첫 클릭·최종 명중이 같고 시간이 2% 이상 짧거나, 시간이 늘지 않고 명중이 좋아지면 우세 1개로 셉니다. 다른 명중 지표도 같거나 좋아야 합니다. 기존 두 구간 쌍의 우세 조건에 더해 각각 5개 이상, 합계 11개 이상 앞서야 합니다. 각 구간의 최소 적중 수는 6/8입니다.</p>
+    <div class="actions"><button id="btnComparisonBack" class="primary" type="button">${c.control ? '처음으로' : '8라운드 결과로 돌아가기'}</button>
+    ${(c.control ? S.rec : c.parent.rec) ? '<button id="btnComparisonSave" class="ghost" type="button">표적별 기록 저장</button><span role="status" id="comparisonSaveMsg"></span>' : ''}</div>`;
+  $('btnComparisonSave')?.addEventListener('click', () => recSaveWhenReady($('comparisonSaveMsg'), '기록을 저장하지 못했습니다.'));
   $('btnComparisonBack').addEventListener('click', () => {
+    if (c.control) { toMenu(); $('btnControl').focus(); return; }
     S = c.parent;
     el.resultSheet.replaceChildren(c.page);
     renderDecision();
@@ -2241,7 +2273,7 @@ function showResult() {
   directionRound.addEventListener('change', drawDirections);
   drawDirections();
 
-  $('btnCompare').addEventListener('click', () => startComparison([start, S.candidate], ['시작 감도', '비교 후보']));
+  $('btnCompare').addEventListener('click', () => startComparison([start, S.candidate]));
   $('btnCross').addEventListener('click', () => {
     const cross = { start, candidate: S.candidate, evidence: S.evidence };
     el.inSens.value = S.candidate; onInput(); startRun(performance.now(), { cross });
@@ -2879,7 +2911,7 @@ function boot() {
   if (!window.THREE) { document.body.innerHTML = '<p style="padding:40px">3D 화면을 불러오지 못했습니다. 파일을 다시 받아 열어 주세요.</p>'; return; }
   try { initEngine(); } catch (e) {
     $('menu').querySelector('.lead').textContent = '이 브라우저에서 3D 화면(WebGL)을 켤 수 없습니다. 크롬이나 엣지의 하드웨어 가속 설정을 확인해 주세요.';
-    el.btnStart.disabled = el.btnTrack.disabled = true; return;
+    el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = true; return;
   }
   buildMenu();
   document.addEventListener('pointerlockchange', onLockChange);

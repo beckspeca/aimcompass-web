@@ -107,8 +107,8 @@ function createAimBenchmark(lowBias, highBias) {
     if (comparison === 1) return { status: '변경 권장', value: candidate, reason: '순서를 뒤집은 두 비교에서 후보가 모두 앞섰습니다.' };
     if (comparison === 0) return { ...hold, reason: '순서를 뒤집은 두 비교에서 시작 감도가 모두 앞섰습니다.' };
     if (comparison === '자료 부족' || comparison === '화면 지연') return { status: '데이터 부족', value: start,
-      reason: comparison === '화면 지연' ? '블라인드 비교 중 화면 지연이 발생했습니다.' : '블라인드 비교의 각 구간에서 8개 중 6개 이상 맞혀야 합니다.' };
-    return { ...hold, reason: '후보가 두 비교에서 모두 앞서지 못했습니다. 시작 감도를 유지하세요.' };
+      reason: comparison === '화면 지연' ? '블라인드 비교 중 화면 지연이 발생했습니다.' : '각 구간에서 8개 중 6개 이상 맞히고 같은 표적 16쌍을 모두 기록해야 합니다.' };
+    return { ...hold, reason: '두 번의 구간 성적과 표적별 우세 기준을 함께 충족하지 못했습니다. 시작 감도를 유지하세요.' };
   }
 
   // Each pair uses the same eight target geometries for both settings. The
@@ -119,7 +119,7 @@ function createAimBenchmark(lowBias, highBias) {
       const targets = directions.map((_, i) => {
         const wide = (i + Math.floor(block / 2)) % 2 === 0;
         const angle = i * Math.PI / 4, d = distance * (wide ? 1 : 0.55);
-        return { yaw: d * Math.cos(angle) / Math.cos(12 * Math.PI / 180), pitch: 12 + d * Math.sin(angle), rad: (wide ? 1.25 : 0.75) * size };
+        return { id: i, yaw: d * Math.cos(angle) / Math.cos(12 * Math.PI / 180), pitch: 12 + d * Math.sin(angle), rad: (wide ? 1.25 : 0.75) * size };
       });
       for (let i = targets.length - 1; i > 0; i--) {
         const j = Math.floor(random() * (i + 1));
@@ -133,7 +133,11 @@ function createAimBenchmark(lowBias, highBias) {
     const n = trials.length, hits = trials.filter(t => t.hit).length;
     const first = trials.filter(t => t.click && t.click.d <= t.rad).length;
     const ms = n ? trials.reduce((total, t) => total + (t.hit ? Math.min(t.time, spec.timeout) : spec.timeout), 0) / n : 0;
-    return { slot: spec.slot, n, hits, first, ms };
+    const targets = trials.map(t => ({
+      id: t.targetId, yaw: t.yaw, pitch: t.pitch, rad: t.rad, hit: !!t.hit,
+      first: !!(t.click && t.click.d <= t.rad), ms: t.hit ? Math.min(t.time, spec.timeout) : spec.timeout
+    }));
+    return { slot: spec.slot, n, hits, first, ms, targets };
   }
 
   function compareBlocks(blocks) {
@@ -148,5 +152,42 @@ function createAimBenchmark(lowBias, highBias) {
     const first = winner(blocks[0], blocks[1]), second = winner(blocks[2], blocks[3]);
     return first != null && first === second ? first : '우열 보류';
   }
-  return { sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks };
+  // Match by planned direction within each repetition, including physical geometry.
+  // An accuracy/time tradeoff or a time-only difference below 2% earns no vote.
+  function comparePaired(blocks, badFrames = false) {
+    const legacy = badFrames ? '화면 지연' : compareBlocks(blocks);
+    const result = { legacy, winner: '자료 부족', pairs: [] };
+    if (badFrames) return { ...result, winner: legacy };
+    if (legacy === '자료 부족') return result;
+    const slot = blocks.map(b => b.slot);
+    if (![0, 1].includes(slot[0]) || slot[1] !== 1 - slot[0] || slot[2] !== slot[1] || slot[3] !== slot[0]) return result;
+    const valid = t => Number.isInteger(t.id) && t.id >= 0 && t.id < 8 &&
+      [t.yaw, t.pitch, t.rad, t.ms].every(Number.isFinite) && t.rad > 0 && t.ms > 0 &&
+      typeof t.first === 'boolean' && typeof t.hit === 'boolean' && (!t.first || t.hit);
+    const leads = (a, b) => a.hit >= b.hit && a.first >= b.first && a.ms <= b.ms &&
+      (a.hit > b.hit || a.first > b.first || a.ms <= 0.98 * b.ms);
+    const pairs = [];
+    for (const offset of [0, 2]) {
+      const ordered = blocks.slice(offset, offset + 2).sort((a, b) => a.slot - b.slot);
+      const maps = [];
+      for (const b of ordered) {
+        if (b.targets?.length !== 8 || !b.targets.every(valid)) return result;
+        const map = new Map(b.targets.map(t => [t.id, t]));
+        if (map.size !== 8) return result;
+        maps.push(map);
+      }
+      const wins = [0, 0];
+      for (let id = 0; id < 8; id++) {
+        const a = maps[0].get(id), b = maps[1].get(id);
+        if (a.yaw !== b.yaw || a.pitch !== b.pitch || a.rad !== b.rad) return result;
+        if (leads(a, b)) wins[0]++;
+        else if (leads(b, a)) wins[1]++;
+      }
+      pairs.push({ wins });
+    }
+    const repeated = Number.isInteger(legacy) && pairs.every(p => p.wins[legacy] >= 5)
+      && pairs[0].wins[legacy] + pairs[1].wins[legacy] >= 11;
+    return { legacy, pairs, winner: repeated ? legacy : '우열 보류' };
+  }
+  return { sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
 }
