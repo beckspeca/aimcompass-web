@@ -143,6 +143,7 @@
     </div>
 
     <button id="btnStart" class="primary" type="button">연습장 들어가기</button>
+    <button id="btnTrack" class="ghost" type="button">트래킹 연습 · 약 1분</button>
 
     <div class="opts">
       <label class="check"><input type="checkbox" id="optSound" checked> 효과음</label>
@@ -160,6 +161,7 @@
 
     <ul class="notes">
       <li>감도를 잘 모르면 기본값 그대로 시작해도 됩니다. 1~7라운드가 끝날 때마다 필요하면 감도가 바뀌고, 8라운드는 확인만 합니다.</li>
+      <li>트래킹 연습에서는 입력한 감도로 이동 표적을 따라갑니다. 느림·보통·빠름 세 구간에서 표적 위에 머문 시간을 확인하세요.</li>
       <li>평소 게임할 때처럼 편한 자세로, 표적을 보자마자 한 번에 조준해서 쏘세요.</li>
       <li>게임할 때 쓰는 모니터와 마우스로, PC의 크롬이나 엣지에서 전체 화면으로 하세요. 전체 3~4분 걸립니다.</li>
       <li>화면이 느리면 화질이 자동으로 낮아집니다. 화질은 측정 결과에 영향을 주지 않습니다.</li>
@@ -201,6 +203,7 @@
 </section>
 
 <script src="js/vendor/three.min.js"></script>
+<script src="js/tracking.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
