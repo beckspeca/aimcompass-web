@@ -56,40 +56,12 @@ const fmtExact = (game, v) => v.toFixed(Math.max(3, game.dec));
 const fmtPct = (v, d = 0) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
 
 // ═════════════════════════ 4. 감도 조절 규칙 ═════════════════════════
-// 표적을 향한 첫 움직임이 멈춘 곳을 잰다. 표적을 지나쳤으면 감도가 높은 것이고, 못 미쳤으면 낮은 것이다.
-// 첫 움직임이 조금 못 미치는 정도는 사람마다 다른 손버릇이라, 정상 범위(LO~HI) 안이면 감도를 건드리지 않는다.
-// 범위를 확실히 벗어났을 때만 범위 가운데(B0)를 향해 고치고, 감도를 바꿔도 쏠림이 그대로면 손버릇으로 보고 멈춘다.
-// 1~7라운드 뒤에만 고치고, 8라운드는 찾은 감도를 확인만 한다.
+// 정지 표적의 첫 움직임과 측정 품질을 해석하는 기준.
 const TUNE = {
-  B0: -0.025, LO: -0.07, HI: 0.02,   // 정상 범위와 그 가운데 (음수 = 못 미침)
-  SE_MIN: 0.012,   // 라운드 쏠림의 오차를 이보다 작게 보지 않는다
-  SE_OK: 0.03,     // 오차가 이보다 큰 라운드는 고치는 폭을 줄인다
-  D_REF: 8,        // 이보다 가까운 표적은 손 떨림 몫이 커서 가볍게 센다 (도)
-  PROVEN_GAIN: 0.87,  // 감도에 따라 쏠림이 줄었다는 근거가 있을 때만 남은 라운드의 보정을 충분히 한다
-  GAIN: [0.9, 0.85, 0.75, 0.65, 0.55, 0.5, 0.45],
-  CAP: [0.22, 0.2, 0.17, 0.14, 0.11, 0.09, 0.07],   // 한 라운드에 바꿀 수 있는 최대 비율
-  UNDER_EDGE: -0.095,  // 약한 못 미침만으로는 감도를 올리지 않는다. 감도에 반응한 근거가 없으면 이 선을 오차까지 넘어야 한다.
-  UNDER_FAST: -0.135,  // 이보다 확실히 못 미칠 때만 한 라운드로 올린다. 그 외에는 두 유효 라운드에서 확인한다.
-  HABIT_MOVE: 0.05, HABIT_RESP: 0.5,    // 감도를 이만큼 넘게 바꿨는데 쏠림이 그 절반도 안 따라오면 손버릇
-  SAT: 0.3,        // 쏠림이 이보다 크면 잴 수 있는 한계에 가까워(실제보다 작게 재진다) 반응 비교의 기준으로 계속 쓰지 않는다
-  WARM_MIN: 0.15,  // 워밍업(1라운드)은 손이 덜 풀려 있어, 가운데에서 이만큼 넘게 벗어났을 때만 감도를 고친다
-  // 거리의 40%도 못 간 첫 움직임을 "많이 못 미침"으로 받아 주는 조건: 이만큼은 갔고, 표적이 나온 뒤 이만큼 지나 출발했고, 표적 쪽으로 곧게 갔다
-  // SHORT_P를 0.15로 낮추면 표적 쪽으로 조금 움찔한 뒤 본 움직임을 하는 사람의 감도를 크게 올려 버린다(가상 사용자: 3° 움찔 → 1.5배). 0.25면 시작이 0.2배여도 잡는다
+  B0: -0.025, LO: -0.07, HI: 0.02, SE_MIN: 0.012, D_REF: 8,
   SHORT_P: 0.25, REACT_MS: 120, SHORT_LAT: 0.35,
-  GLIDE_P: 0.85, GLIDE_GAP: 29,  // 표적 가까이에서 계속 접근하면 감속만으로 잘라내지 않는다 (도달 비율·ms)
-  RE_DIP: 0.75, RE_RISE: 0.05, RE_RATIO: 1.2, LAG: 25,    // 덜 멈춘 채 다시 빨라진 것으로 보는 기준 (가장 빨랐던 속도 대비)
-  STABLE: 0.035, RANGE: 0.045,
-  CM_MIN: 5, CM_MAX: 150,
-  // 아래 다섯은 사람이 직접 한 측정 기록으로 다시 맞출 임시값이다
-  // OUT_MAX: 가운데에서 멀다고 뺄 수 있는 표적은 한 라운드의 이 비율(3분의 1)까지. 더 많이 빼야 한다면 엉뚱한 몇 개가 아니라 두 갈래로 갈린 것이라 하나도 빼지 않는다.
-  // 0.25로 두면 표적 일곱 개에 하나꼴로 엉뚱하게 움직이는 사람이 열 라운드에 한 번 "가릴 수 없음"이 되고(0.34면 서른 번에 한 번), 0.5면 반반으로 갈렸을 때 결과가 뒤집힌다(check/outmax.mjs)
-  OUT_MAX: 0.34,
-  OUT_SIDE: 1,     // 빠지는 표적 가운데 정상 범위 안이나 건너편에 있는 것이 이 개수까지면, 많이 빠지더라도 갈린 것으로 보지 않는다 (나머지는 모두 같은 쪽으로 벗어난 것)
-  HIT_MIN: 0.5,   // 이 비율 미만이면 새 감도 보정과 최종 확인을 보류한다
-  FPS_MIN: 45,    // 초당 프레임이 이보다 낮으면 첫 움직임과 미세 보정을 가리기 어려워 8라운드 확정 추천을 보류한다
-  SE_PASS: 0.05,   // 라운드 쏠림의 오차가 이보다 크면 정상 범위 안인지 밖인지 가릴 수 없다고 본다 (정상 범위 폭의 절반이 0.045)
-  CROSS_MIN: 0.06, // 교차 확인은 앞 결과에서 이만큼(로그) 넘게 떨어진 감도에서 시작해야 뜻이 있다
-  CROSS_SPREAD: 0.05, // 두 감도의 차이는 작은 값에 대한 실제 비율로 비교한다
+  GLIDE_P: 0.85, GLIDE_GAP: 29, RE_DIP: 0.75, RE_RISE: 0.05, RE_RATIO: 1.2, LAG: 25,
+  CM_MIN: 5, CM_MAX: 150, OUT_MAX: 0.34, OUT_SIDE: 1, FPS_MIN: 45,
 };
 
 // 엉뚱하게 움직인 표적 한두 개에 끌려가지 않도록, 가운데 값에서 멀리 떨어진 것은 빼고 평균을 낸다
@@ -189,319 +161,15 @@ function analyzeRound(trials) {
   };
 }
 
-const fewData = st => st.usable < 4 || st.weight < 1.5;
-const lowHit = st => st.n > 0 && st.hits < TUNE.HIT_MIN * st.n;
-const passed = note => note === 'ok' || note === 'habit' || note === 'accurate';
-const judged = note => passed(note) || note === 'over' || note === 'under';
 const slowFrames = st => st.fps > 0 && st.fps < TUNE.FPS_MIN;
-const closeSens = (a, b) => Math.max(a, b) <= Math.min(a, b) * (1 + TUNE.CROSS_SPREAD) * (1 + Number.EPSILON);
-// 5%를 넘는 범위가 표시 자릿수 때문에 5% 이내로 보이면 원래 숫자로 표시한다.
-function rangeEndFormatter(game, lo, hi) {
-  const format = v => fmtExact(game, v);
-  return !closeSens(lo, hi) && closeSens(Number(format(lo)), Number(format(hi))) ? String : format;
-}
-const biasSide = st => st.bias - st.se > TUNE.HI ? 1 : st.bias + st.se < TUNE.LO ? -1 : 0;
-const newCtl = (cross = 0) => ({
-  seek: 0, habit: 0, habitMove: 0, habitBias: 0, habitSe: 0, check: 0, proven: 0, warm: 0,
-  refBias: 0, refSe: 0, cum: 0, stuck: 0, underVotes: 0, edges: 0, baseline: null, probe: null, cross,
-  obs: [], moved: 0, reversals: 0, lastSign: 0, bracket: null, fineCount: 0, zeroSens: 0, totalMove: 0, slope: 0.82,
-});
-const inBand = b => b >= TUNE.LO && b <= TUNE.HI;
-const firstHitsSteady = st => st.clicks >= 4 && st.firstHits >= 0.75 * st.n;
 const sensLimits = (game, dpi) => [Math.max(game.min, 360 * 2.54 / (game.yaw * dpi * TUNE.CM_MAX)), Math.min(game.max, 360 * 2.54 / (game.yaw * dpi * TUNE.CM_MIN))];
 
-// 누적 관측치(ctl.obs)를 바탕으로 현재 감도에서의 사후 오차(postBias, postSe)와 로그-선형 영점 감도(zeroSens)를 정밀 추정한다
-function estimatePosterior(sens, r, ctl) {
-  const obs = ctl.obs || [];
-  if (!obs.length) return { postBias: TUNE.B0, postSe: 0.04, zeroSens: sens, slope: 0.82, hasBracket: false };
-  const logCur = Math.log(sens);
-  let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
-  for (const o of obs) {
-    const w = (0.86 ** Math.max(0, r - o.r)) / Math.max(o.se * o.se, TUNE.SE_MIN * TUNE.SE_MIN);
-    const y = Math.log1p(clamp(o.detailBias, -0.45, 0.45));
-    sw += w; sx += w * o.logS; sy += w * y; sxx += w * o.logS * o.logS; sxy += w * o.logS * y;
-  }
-  const varX = sxx - (sx * sx) / Math.max(1e-9, sw);
-  const rawSlope = varX > 1e-4 ? (sxy - (sx * sy) / sw) / varX : 0.82;
-  const slope = clamp(varX > 4e-4 ? 0.55 * rawSlope + 0.45 * 0.82 : 0.82, 0.48, 1.22);
-
-  let pw = 0, pb = 0;
-  for (const o of obs) {
-    const dLog = logCur - o.logS;
-    const shifted = (1 + o.detailBias) * Math.exp(slope * dLog) - 1;
-    const v = o.se * o.se + (0.20 * dLog) ** 2;
-    const w = (0.86 ** Math.max(0, r - o.r)) / Math.max(v, TUNE.SE_MIN * TUNE.SE_MIN);
-    pw += w; pb += w * shifted;
-  }
-  const postBias = pw > 0 ? pb / pw : TUNE.B0;
-  const postSe = pw > 0 ? Math.max(0.005, 1 / Math.sqrt(pw)) : 0.03;
-
-  let zeroLog = logCur - (Math.log1p(clamp(postBias, -0.45, 0.45)) - Math.log1p(TUNE.B0)) / slope;
-  let hasBracket = false;
-  if (ctl.bracket && ctl.bracket.loSens && ctl.bracket.hiSens && ctl.bracket.loBias < TUNE.B0 && ctl.bracket.hiBias > TUNE.B0) {
-    const bLo = ctl.bracket.loBias, bHi = ctl.bracket.hiBias;
-    const t = clamp((TUNE.B0 - bLo) / Math.max(1e-6, bHi - bLo), 0.1, 0.9);
-    const brkLog = Math.log(ctl.bracket.loSens) * (1 - t) + Math.log(ctl.bracket.hiSens) * t;
-    zeroLog = 0.55 * brkLog + 0.45 * zeroLog;
-    hasBracket = true;
-  }
-  const zeroSens = Math.exp(clamp(zeroLog, logCur - 0.25, logCur + 0.25));
-  return { postBias, postSe, zeroSens, slope, hasBracket };
-}
-
-function checkUnderProbe(sens, st, r, ctl) {
-  const p = ctl.probe;
-  const usable = !fewData(st) && !slowFrames(st) && !st.split && !st.directionConflict && !lowHit(st) && st.se <= TUNE.SE_OK;
-  const step = Math.log(sens / p.sens);
-  const closer = Math.abs(Math.log1p(p.bias) - Math.log1p(TUNE.B0)) - Math.abs(Math.log1p(st.bias) - Math.log1p(TUNE.B0));
-  let pW = p.w || 0, pBias = p.avgBias ?? st.bias, minC = p.minC ?? Infinity, nU = p.nU || 0;
-  if (usable) {
-    const w = 1 / Math.max(st.se, TUNE.SE_MIN) ** 2;
-    pBias = (pW * (p.avgBias ?? 0) + w * st.bias) / (pW + w);
-    pW += w; nU++;
-    if (closer < minC) minC = closer;
-  }
-  const cumCloser = Math.abs(Math.log1p(p.bias) - Math.log1p(TUNE.B0)) - Math.abs(Math.log1p(pBias) - Math.log1p(TUNE.B0));
-  const pSe = pW > 0 ? Math.max(TUNE.SE_MIN, 1 / Math.sqrt(pW)) : st.se;
-  const improved = usable && closer >= Math.max(TUNE.HABIT_RESP * step, 1.3 * Math.hypot(p.se, st.se));
-  const support = p.support + Number(improved);
-  if (r < TUNE.GAIN.length - 1) {
-    ctl.probe = { ...p, support: improved ? support : p.support, w: pW, avgBias: pBias, minC, nU };
-    const note = lowHit(st) ? 'miss' : fewData(st) ? 'few' : slowFrames(st) ? 'fps' : st.directionConflict ? 'direction' : st.split ? 'loose' : 'probeWait';
-    return { sens, delta: 0, adj: 0, note };
-  }
-  ctl.probe = null;
-  const steadyImprove = usable && nU >= 3 && minC >= 0.35 * step && cumCloser >= Math.max(0.45 * step, 1.45 * Math.hypot(p.se, pSe)) && closer >= Math.max(0.62 * step, 1.45 * Math.hypot(p.se, st.se));
-  if ((improved && support >= 2) || steadyImprove) {
-    ctl.proven = 1; ctl.moved = 1;
-    const rem7 = (st.detailBias ?? st.bias) - TUNE.B0;
-    if (rem7 < -0.012) {
-      const d7 = clamp(-rem7 * 0.42, 0.004, 0.032);
-      const next7 = sens * Math.exp(d7);
-      return { sens: next7, delta: Math.log(next7 / sens), adj: rem7, note: 'probeKept', fine: true };
-    }
-    return { sens, delta: 0, adj: 0, note: 'probeKept' };
-  }
-  return { sens: p.sens, delta: -step, adj: 0, note: 'restore' };
-}
-
-function tuneStep(sens, st, r, game, dpi, ctl) {
-  // 시험 감도는 마지막 관찰에서도 근거가 부족하면 기존 값으로 복귀한다.
-  if (ctl.probe) return checkUnderProbe(sens, st, r, ctl);
-  if (lowHit(st)) {
-    ctl.underVotes = 0;
-    ctl.stuck = 0;
-    return { sens, delta: 0, adj: 0, note: 'miss' };
-  }
-  let adj = 0, note = 'ok', undo = 0, startProbe = false, isFine = false;
-  const [lo, hi] = sensLimits(game, dpi);
-
-  if (st.directionConflict || (!fewData(st) && (slowFrames(st) || st.split))) {
-    ctl.underVotes = 0; ctl.stuck = 0;
-    return { sens, delta: 0, adj: 0, note: slowFrames(st) ? 'fps' : st.directionConflict ? 'direction' : 'loose' };
-  }
-
-  // 5라운드(이동 표적): 이미 감도 반응성이 확인되었거나 지나침 보정이 진행 중이면 누적 사후 영점과 이동 표적 탄착 오차로 미세 보정을 수행한다
-  if (fewData(st)) {
-    if (st.movingOnly && (ctl.proven || ctl.cross || (ctl.moved && (ctl.totalMove || 0) < -0.005)) && !ctl.habit && !slowFrames(st) && st.movUsable >= 5) {
-      const post = estimatePosterior(sens, r, ctl);
-      const mErr = 0.72 * (post.postBias - TUNE.B0) + 0.28 * ((st.clickBias || st.detailBias) - TUNE.B0 * 0.4);
-      if (Math.abs(mErr) > 0.008) {
-        const cap5 = Math.abs(ctl.totalMove || 0) >= 0.14 ? 0.026 : 0.016;
-        const d5 = clamp(-mErr * 0.36, -cap5, cap5);
-        const next5 = clamp(sens * Math.exp(d5), lo, hi), realD5 = Math.log(next5 / sens);
-        if (Math.abs(realD5) >= 0.0008) {
-          if (ctl.seek) ctl.cum += realD5;
-          ctl.totalMove = (ctl.totalMove || 0) + realD5;
-          ctl.fineCount = (ctl.fineCount || 0) + 1;
-          return { sens: next5, delta: realD5, adj: mErr, note: mErr > 0 ? 'over' : 'under', fine: true };
-        }
-      }
-    }
-    if (!st.movingOnly) ctl.underVotes = 0;
-    return { sens, delta: 0, adj: 0, note: 'few' };
-  }
-
-  // 시험 전 기준값에는 같은 감도로 잰 유효 라운드를 모두 반영한다.
-  if (!ctl.cross && !ctl.proven && st.se <= TUNE.SE_OK) {
-    const prev = ctl.baseline?.sens === sens ? ctl.baseline : null;
-    const w = 1 / Math.max(st.se, TUNE.SE_MIN) ** 2, weight = (prev?.weight || 0) + w;
-    const bias = ((prev ? prev.weight * prev.bias : 0) + w * st.bias) / weight;
-    const nObs = (prev?.nObs || 0) + 1;
-    ctl.baseline = { sens, weight, bias, se: Math.max(TUNE.SE_MIN, 1 / Math.sqrt(weight)), nObs };
-  }
-
-  // 유효 정지 라운드 관측치를 누적하여 사후 영점 추정치(post)와 부호 반전 브래킷을 갱신한다
-  const dBias = st.detailBias ?? st.bias;
-  if (st.se <= TUNE.SE_OK * 1.15) {
-    ctl.obs.push({ r, sens, logS: Math.log(sens), bias: st.bias, detailBias: dBias, clickBias: st.clickBias ?? 0, se: st.se, weight: st.weight });
-    const dev = dBias - TUNE.B0;
-    if (!ctl.bracket) ctl.bracket = { loSens: 0, loBias: -1, hiSens: 0, hiBias: 1 };
-    if (dev < -0.005 && (!ctl.bracket.loSens || dev > ctl.bracket.loBias - TUNE.B0)) { ctl.bracket.loSens = sens; ctl.bracket.loBias = dBias; }
-    if (dev > 0.005 && (!ctl.bracket.hiSens || dev < ctl.bracket.hiBias - TUNE.B0)) { ctl.bracket.hiSens = sens; ctl.bracket.hiBias = dBias; }
-    const sgn = Math.abs(dev) > 0.009 ? Math.sign(dev) : 0;
-    if (sgn && ctl.lastSign && sgn !== ctl.lastSign) ctl.reversals++;
-    if (sgn) ctl.lastSign = sgn;
-  }
-  const post = estimatePosterior(sens, r, ctl);
-  ctl.zeroSens = post.zeroSens;
-  ctl.slope = post.slope;
-
-  // 워밍업(1라운드): 크게 벗어났을 때만 보정을 시작하고, 아니면 2라운드부터 본다
-  if (r === 0 && Math.abs(st.bias - TUNE.B0) < TUNE.WARM_MIN) {
-    ctl.warm = inBand(st.bias) ? 0 : Math.sign(st.bias - TUNE.B0);
-    if (firstHitsSteady(st) && st.se <= TUNE.SE_OK && st.bias + 2 * st.se < TUNE.UNDER_EDGE) ctl.underVotes = 1;
-    note = ctl.warm ? 'warm' : 'ok';
-  } else {
-    const a = dBias - TUNE.B0, rawA = st.bias - TUNE.B0, measured = biasSide(st);
-    const reliable = !st.split && st.se <= TUNE.SE_OK;
-    const clickShort = st.clicks >= 4 && st.clickUnder >= st.clickOver + 2;
-    const steadyClicks = !clickShort && firstHitsSteady(st);
-    const baseline = ctl.baseline?.sens === sens ? ctl.baseline : null;
-    const fastUnder = st.bias + st.se < TUNE.UNDER_FAST
-      && (!steadyClicks || (baseline && baseline.bias + baseline.se < TUNE.UNDER_FAST));
-    const needsProbe = !ctl.cross && !ctl.proven && steadyClicks && !fastUnder;
-    const probeReady = r + 2 < TUNE.GAIN.length && baseline && baseline.bias + 1.3 * baseline.se < TUNE.UNDER_EDGE;
-    ctl.underVotes = reliable && (st.bias + st.se < TUNE.UNDER_EDGE || (measured < 0 && clickShort)) ? ctl.underVotes + 1 : 0;
-    const underReady = !st.split && (ctl.proven || ctl.cross || fastUnder || ctl.underVotes >= 2);
-    const side = measured || (r === 1 && st.bias > TUNE.HI && ctl.warm > 0 ? 1 : 0);
-    const holdNote = () => st.split || st.se > TUNE.SE_PASS ? 'loose' : inBand(st.bias) ? 'ok' : st.bias < TUNE.LO ? 'edge' : 'wait';
-
-    if (ctl.check) {
-      const back = (Math.log(1 + st.bias) - Math.log(1 + ctl.habitBias)) * -Math.sign(ctl.habitMove);
-      const tol = Math.min(1.3 * Math.hypot(st.se, ctl.habitSe), 0.45 * Math.abs(ctl.habitMove));
-      if (back - tol >= TUNE.HABIT_RESP * Math.abs(ctl.habitMove)) { ctl.habit = 0; ctl.proven = 1; }
-      ctl.check = 0;
-    }
-    if (ctl.seek) {
-      const sat = Math.abs(ctl.refBias) > TUNE.SAT, big = Math.abs(ctl.cum) >= TUNE.HABIT_MOVE;
-      const moved = (Math.log(1 + st.bias) - Math.log(1 + ctl.refBias)) * Math.sign(ctl.cum), noise = 1.3 * Math.hypot(st.se, ctl.refSe);
-      if ((big || Math.abs(ctl.cum) >= 0.028) && (ctl.refBias < TUNE.UNDER_FAST || st.weight >= 3.2) && moved - 0.9 * noise >= TUNE.HABIT_RESP * Math.abs(ctl.cum)) ctl.proven = 1;
-      const borderProbe = ctl.seek < 0 && ctl.refBias >= TUNE.UNDER_FAST;
-      const lastTune = r >= TUNE.GAIN.length - 1;
-      const stuck = !ctl.proven && !sat && (borderProbe
-        ? (Math.abs(ctl.cum) >= 0.035 && moved + 0.35 * noise < TUNE.HABIT_RESP * Math.abs(ctl.cum)) || (lastTune && !ctl.cross && Math.abs(ctl.cum) >= 0.015 && st.bias < TUNE.LO && moved < TUNE.HABIT_RESP * Math.abs(ctl.cum))
-        : big && moved + noise < TUNE.HABIT_RESP * Math.abs(ctl.cum));
-      if (sat) { ctl.refBias = st.bias; ctl.refSe = st.se; ctl.cum = 0; }
-      if (st.se <= TUNE.SE_OK || (lastTune && borderProbe)) ctl.stuck = stuck ? ctl.stuck + 1 : 0;
-      if (inBand(st.bias) || Math.sign(rawA) !== ctl.seek) ctl.seek = 0;
-      else if (ctl.stuck >= (borderProbe ? 1 : 2)) {
-        ctl.habit = ctl.seek; ctl.habitMove = ctl.cum; ctl.habitBias = st.bias; ctl.habitSe = st.se; ctl.check = 1;
-        undo = -ctl.cum; ctl.seek = 0; ctl.cum = 0; ctl.stuck = 0; note = 'habit';
-      }
-      else if (ctl.seek > 0 || underReady || (ctl.proven && measured < 0 && !st.split)) { adj = a; note = a > 0 ? 'over' : 'under'; }
-      else note = holdNote();
-    }
-    if (!ctl.seek && note !== 'habit') {
-      if (side && side === ctl.habit) note = 'habit';
-      else if (side > 0 || (side < 0 && underReady && (!needsProbe || probeReady))) {
-        ctl.seek = side; ctl.refBias = st.bias; ctl.refSe = st.se; ctl.cum = 0; ctl.stuck = 0;
-        adj = a; note = side > 0 ? 'over' : 'under'; startProbe = side < 0 && needsProbe && !ctl.proven;
-      }
-      else {
-        // ★ 6.5 초미세 영점 수렴:
-        // 정상 범위(LO~HI) 안이더라도, 이미 감도 반응성이 확인된 상태(proven/cross)이거나 지나침 보정이 진행 중이거나
-        // 누적 사후 오차(postBias)가 지나침(+방향) 또는 첫 클릭 미달을 동반한 못 미침으로 치우쳐 있으면,
-        // 0.1% ~ 3.2% 단위의 연속 미세 조정(Fine Micro-Refinement)을 수행한다.
-        const blendedErr = 0.50 * (dBias - TUNE.B0) + 0.50 * (post.postBias - TUNE.B0);
-        const activeTune = (ctl.proven || ctl.cross || (ctl.moved && blendedErr > 0)) && !ctl.habit;
-        const postOver = ctl.obs.length >= 2 && (post.postBias - 1.15 * post.postSe > TUNE.B0 + 0.005) && dBias > TUNE.B0 + 0.002;
-        const postUnder = ctl.obs.length >= 2 && !steadyClicks && (post.postBias + 1.15 * post.postSe < TUNE.B0 - 0.012) && dBias < TUNE.B0 - 0.008;
-        if (reliable && (activeTune || postOver || postUnder) && Math.abs(blendedErr) > 0.0035) {
-          const blockUnderHabit = blendedErr < 0 && !ctl.proven && !ctl.cross;
-          if (!blockUnderHabit) {
-            adj = blendedErr;
-            isFine = true;
-            note = blendedErr > 0 ? 'over' : 'under';
-          } else note = holdNote();
-        } else note = holdNote();
-      }
-    }
-  }
-
-  // 자료 신뢰도(trust) — 6라운드(미세 조정)처럼 거리가 짧은 표적 라운드에서도 가중치 분모를 정규화한다
-  const refW = Math.min(5.2, Math.max(2.6, 0.42 * st.usable));
-  const trust = Math.min(1, st.weight / refW) * Math.min(1, (TUNE.SE_OK / Math.max(st.se, 1e-6)) ** 2);
-
-  let delta = 0;
-  if (undo) {
-    delta = undo;
-  } else if (adj) {
-    const absA = Math.abs(adj);
-    const bigExcursion = Math.abs(ctl.totalMove || 0) >= 0.14 || absA >= 0.20;
-    const revDamp = 1 / (1 + 0.35 * (ctl.reversals || 0));
-    if (isFine) {
-      const zeroStep = Math.log(post.zeroSens / sens);
-      const baseFG = bigExcursion ? 0.62 : clamp(0.50 - 0.03 * r, 0.25, 0.50);
-      const fineGain = baseFG * revDamp * trust;
-      const capF = bigExcursion ? 0.048 : clamp(0.034 - 0.003 * r, 0.014, 0.034);
-      const rawFine = 0.52 * (-Math.log1p(adj) * fineGain) + 0.48 * clamp(zeroStep * 0.52 * revDamp * trust, -capF, capF);
-      delta = clamp(rawFine, -capF, capF);
-    } else if (startProbe) {
-      const trust0 = Math.min(1, st.weight / 6) * Math.min(1, (TUNE.SE_OK / Math.max(st.se, 1e-6)) ** 2);
-      delta = clamp(-Math.log(1 + (st.bias - TUNE.B0)) * TUNE.GAIN[r] * trust0, -TUNE.CAP[r], TUNE.CAP[r]);
-    } else if (bigExcursion) {
-      const g = (ctl.proven ? Math.max(TUNE.GAIN[r], TUNE.PROVEN_GAIN) : TUNE.GAIN[r]) * revDamp;
-      delta = clamp(-Math.log1p(adj) * g * trust, -TUNE.CAP[r], TUNE.CAP[r]);
-    } else {
-      const softScale = absA >= 0.13 ? (0.68 + 0.32 * ((absA - 0.13) / 0.07)) : (0.46 + 0.22 * (absA / 0.13));
-      const baseGain = (ctl.proven ? Math.max(TUNE.GAIN[r], 0.72) : TUNE.GAIN[r]) * softScale * revDamp;
-      let rawDelta = -Math.log1p(adj) * baseGain * trust;
-      if (post.hasBracket) {
-        const zStep = Math.log(post.zeroSens / sens) * 0.65 * trust;
-        rawDelta = 0.5 * rawDelta + 0.5 * zStep;
-      }
-      const stepCap = Math.min(TUNE.CAP[r], clamp(0.020 + 0.68 * absA, 0.016, 0.105));
-      delta = clamp(rawDelta, -stepCap, stepCap);
-    }
-  }
-
-  const next = clamp(sens * Math.exp(delta), lo, hi), d = Math.log(next / sens);
-  if (Math.abs(d) >= 0.0008 && !undo && !startProbe) ctl.moved = 1;
-  if (!undo) ctl.totalMove = (ctl.totalMove || 0) + d; else ctl.totalMove = 0;
-  if (isFine && Math.abs(d) >= 0.0005) ctl.fineCount = (ctl.fineCount || 0) + 1;
-  if (ctl.seek) ctl.cum += d;
-  if (startProbe && d > 0) {
-    const baseline = ctl.baseline;
-    ctl.probe = { sens, bias: baseline.bias, se: baseline.se, support: 0 };
-    ctl.seek = 0; ctl.cum = 0; ctl.underVotes = 0; note = 'probe';
-  }
-  if (note === 'edge') ctl.edges++;
-  return { sens: next, delta: d, adj, note, fine: isFine };
-}
-
-const crossFar = (fin, cs) => Math.abs(Math.log(cs / fin)) >= TUNE.CROSS_MIN - 1e-9;
-const steadyRun = (start, fin) => Math.abs(Math.log(fin / start)) < TUNE.CROSS_MIN;
-function crossStart(game, dpi, start, fin, preferred = -1) {
-  const L = Math.log(fin / start), [lo, hi] = sensLimits(game, dpi), at = m => clamp(fin * Math.exp(m), lo, hi);
-  if (!steadyRun(start, fin)) return at(clamp(L, -0.22, 0.22));
-  const m = (preferred > 0 ? 1 : -1) * Math.log(1.10), a = at(m), b = at(-m);
-  return crossFar(fin, a) || !crossFar(fin, b) ? a : b;
-}
-
-function confirmNote(st, ctl = newCtl()) {
-  if (fewData(st)) return 'few';
-  if (lowHit(st)) return 'miss';
-  if (slowFrames(st)) return 'fps';
-  if (st.directionConflict) return 'direction';
-  if (st.split) return 'loose';
-  if (ctl.check) {
-    const back = (Math.log(1 + st.bias) - Math.log(1 + ctl.habitBias)) * -Math.sign(ctl.habitMove);
-    const tol = Math.min(1.3 * Math.hypot(st.se, ctl.habitSe), 0.45 * Math.abs(ctl.habitMove));
-    if (back - tol >= TUNE.HABIT_RESP * Math.abs(ctl.habitMove)) { ctl.habit = 0; ctl.proven = 1; }
-    ctl.check = 0;
-  }
-  const side = biasSide(st);
-  if (side && side !== ctl.habit) {
-    if (side < 0 && !ctl.proven && st.bias + st.se >= TUNE.UNDER_EDGE) {
-      if (st.se > TUNE.SE_PASS) return 'loose';
-      if (firstHitsSteady(st) && st.clickUnder === 0) return 'accurate';
-      return 'edge';
-    }
-    return side > 0 ? 'over' : 'under';
-  }
-  if (side) return st.se > TUNE.SE_PASS ? 'loose' : 'habit';
-  return st.se > TUNE.SE_PASS ? 'loose' : 'ok';
+function roundNote(st) {
+  if (st.movingOnly) return 'moving';
+  if (!st.fps || slowFrames(st)) return 'fps';
+  if (st.usable < 6) return 'few';
+  if (st.directionConflict || st.split) return 'direction';
+  return st.bias > TUNE.HI ? 'over' : st.bias < TUNE.LO ? 'under' : 'ok';
 }
 
 // ═════════════════════════ 5. 라운드 및 세부 세팅 ═════════════════════════
@@ -571,7 +239,7 @@ function roundsFor(style, cfg = DEFAULT_CFG) {
     { name: '움직이는 표적', desc: '좌우로 움직이는 표적입니다.', n: scN(10), ...mov, timeout: tmo(3000) },
     { name: '미세 조정', desc: '가까이 붙어 나오는 아주 작은 표적입니다.', n: scN(14), ...micro, timeout: tmo(3000) },
     { name: '종합', desc: '크기와 거리가 섞여 나옵니다.', n: scN(14), mix: [wide, prec, mid, micro, mid, prec], timeout: tmo(3000) },
-    { name: '최종 확인', desc: '찾은 감도를 확인만 합니다. 이 라운드 뒤에는 감도가 바뀌지 않습니다.', n: scN(14), mix: [wide, prec, mid, micro, mov, prec], timeout: tmo(3000) },
+    { name: '최종 확인', desc: '같은 감도로 마지막 표적을 맞히세요. 여덟 라운드가 끝나면 비교할 후보가 있는지 확인합니다.', n: scN(14), mix: [wide, prec, mid, micro, mov, prec], timeout: tmo(3000) },
   ];
 }
 const boundsFor = (style, cfg = DEFAULT_CFG) => {
@@ -1066,7 +734,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.7';
+const APP_REV = '6.8';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1101,7 +769,7 @@ function restoreRecRuns(current, backup, database, active, currentSaved = 0) {
       const key = run.at || run, group = copies.get(key) || [];
       const done = run.rounds.filter(r => r?.st && r?.upd).length;
       group.push({ run, saved: Number.isFinite(saved) ? saved : 0, source,
-        progress: [Number(!!run.end), done, run.rounds.length, Array.isArray(run.q) ? run.q.length : 0] });
+        progress: [Number(!!run.end), Number(!!run.end?.blind), done, run.rounds.length, Array.isArray(run.q) ? run.q.length : 0] });
       copies.set(key, group);
     }
   }
@@ -1392,7 +1060,7 @@ function recClose(tr, now, hit, drop) {
 function recRoundEnd(st, upd) {
   const r = S.rec;
   if (r && r.rounds.length) {
-    Object.assign(r.rounds[r.rounds.length - 1], { st, upd: { next: upd.sens, delta: upd.delta, adj: upd.adj, note: upd.note }, ctl: { ...S.ctl }, pollEnd: S.poll, jamsEnd: S.jams });
+    Object.assign(r.rounds[r.rounds.length - 1], { st, upd: { next: upd.sens, delta: upd.delta, adj: upd.adj, note: upd.note }, pollEnd: S.poll, jamsEnd: S.jams });
     recStore.save();
   }
 }
@@ -1502,7 +1170,7 @@ function syncCfgUI(saveIt = false) {
   const rds = roundsFor(g.style, c), totN = rds.reduce((a, r) => a + r.n, 0);
   const def = isDefaultCfg(c);
   if (el.cfgBadge) el.cfgBadge.textContent = def ? '표준 기본값' : '맞춤 설정됨';
-  const tuneTxt = c.tune === 0 ? '감도 고정(에임 측정)' : c.tune === 1 ? '초정밀 다단계 미세 보정' : `미세 보정 ${Math.round(c.tune * 100)}%`;
+  const tuneTxt = c.tune === 0 ? '감도 고정(에임 측정)' : c.tune === 1 ? '표준 후보 폭 (최대 5%)' : `후보 폭 가중치 ${Math.round(c.tune * 100)}%`;
   const styleMap = { auto: '게임 기본 배치', tactical: '수평 헤드라인', mobile: '입체·대각 기동', micro: '미세·근접 집중', flick: '넓은 플릭 집중' };
   if (el.cfgSummary) el.cfgSummary.innerHTML = `총 8라운드(과녁 <b>${totN}개</b>) · 크기 <b>${Math.round(c.size * 100)}%</b> · 거리 <b>${Math.round(c.dist * 100)}%</b> · ${styleMap[c.style] || '기본'} · <b>${tuneTxt}</b>`;
   if (G.phase === 'menu') {
@@ -1625,7 +1293,7 @@ function toMenu() {
 }
 
 // ── 측정 시작 ──
-// opt.cross = { fin, start, ok, note }: 앞선 측정의 결과와 시작 감도, 그 측정이 8라운드에서 판단이 내려졌는지 (교차 확인으로 다시 시작할 때)
+// 교차 확인은 앞선 시작 감도와 후보의 근거를 보존한 채 후보를 8라운드 더 측정한다.
 function startRun(now = performance.now(), opt = {}) {
   const v = readInputs();
   if (v.err) {   // 결과 화면의 단추로 들어왔는데 시작할 수 없는 값이면, 아무 일도 안 일어나는 대신 처음 화면에서 까닭을 보여 준다
@@ -1642,7 +1310,7 @@ function startRun(now = performance.now(), opt = {}) {
   S = {
     game: v.game, dpi: v.dpi, fov: v.fov, cfg, startSens: v.sens, sens: v.sens, k: degPerCount(v.game, v.sens),
     round: 0, rounds: roundsFor(v.game.style, cfg), bounds: boundsFor(v.game.style, cfg), hist: [], R: null, yaw: 0, pitch: 2,
-    ctl: newCtl(opt.cross ? 1 : 0), cross: opt.cross || null,
+    cross: opt.cross || null, synthetic: G.sim && !G.simKeep,
     mT: 0, poll: 8, fps: { n: 0, sum: 0 }, jams: 0, small: false, rec: null,
   };
   S.rec = recStart();
@@ -1911,20 +1579,7 @@ function roundAimStats(trials, st) {
 function endRound(now) {
   if (S.comparison) { endComparisonBlock(now); return; }
   const R = S.R, st = analyzeRound(R.trials), aim = roundAimStats(R.trials, st), last = S.round >= S.rounds.length - 1;
-  const tuneMul = S.cfg ? S.cfg.tune : 1;
-  // 8라운드는 찾은 감도를 확인만 하며, 8라운드가 끝난 뒤에는 감도를 바꾸거나 되돌리지 않는다 (되돌림은 1~7라운드에서만 일어나고 다음 라운드에서 검증한다)
-  let upd;
-  if (last || tuneMul === 0) {
-    upd = { sens: S.sens, delta: 0, adj: 0, note: confirmNote(st, S.ctl) };
-  } else {
-    upd = tuneStep(S.sens, st, S.round, S.game, S.dpi, S.ctl);
-    if (tuneMul !== 1 && upd.delta && upd.note !== 'habit' && upd.note !== 'restore') {
-      const [lo, hi] = sensLimits(S.game, S.dpi);
-      const next = clamp(S.sens * Math.exp(upd.delta * tuneMul), lo, hi), d = Math.log(next / S.sens);
-      if (S.ctl.seek) S.ctl.cum += d - upd.delta;
-      upd = { ...upd, sens: next, delta: d };
-    }
-  }
+  const upd = { sens: S.sens, delta: 0, adj: 0, note: roundNote(st) };
   S.hist.push({ round: S.round, name: R.spec.name, sens: S.sens, next: upd.sens, delta: upd.delta, adj: upd.adj, note: upd.note, fine: !!upd.fine, confirm: last, ...st, ...aim, trials: R.trials.slice() });
   recRoundEnd(st, upd);
   hideTargets(); S.R = null;
@@ -1971,7 +1626,7 @@ function startComparison(values, labels) {
 function endComparisonBlock(now) {
   const c = S.comparison, R = S.R;
   c.blocks.push(benchmark.scoreBlock(R.spec, R.trials));
-  if (R.trials.some(t => t.jam) || slowFrames(analyzeRound(R.trials))) c.badFrames = true;
+  if (R.trials.some(t => t.jam) || !(analyzeRound(R.trials).fps >= TUNE.FPS_MIN)) c.badFrames = true;
   hideTargets(); S.R = null;
   if (S.round < S.rounds.length - 1) {
     S.round++;
@@ -1982,18 +1637,21 @@ function endComparisonBlock(now) {
   setPhase('result', now);
   if (document.pointerLockElement) document.exitPointerLock();
   el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = el.card.hidden = true;
-  const winner = c.badFrames ? '화면 지연 · 비교 보류' : benchmark.compareBlocks(c.blocks);
-  const title = typeof winner === 'number' ? `두 번 모두 앞선 감도 ${fmtSens(S.game, c.values[winner])}` : winner;
+  const winner = c.badFrames ? '화면 지연' : benchmark.compareBlocks(c.blocks);
+  c.parent.blind = { winner, blocks: c.blocks };
+  const verdict = updateDecision(c.parent);
+  const title = `${verdict.status} · ${fmtSens(S.game, verdict.value)}`;
   const rows = c.blocks.map((b, i) => `<tr><td>${i + 1}</td><td>${c.labels[b.slot]} · ${fmtSens(S.game, c.values[b.slot])}</td><td>${b.first} / ${b.n}</td><td>${b.hits} / ${b.n}</td><td>${Math.round(b.ms)} ms</td></tr>`).join('');
   el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${S.game.name} · ${S.dpi} DPI · 같은 과제 감도 비교</p><h2>${title}</h2></div></div>
-    <p>첫 두 구간과 마지막 두 구간은 감도 순서를 바꿔 비교했습니다. 각 쌍에서 두 감도는 같은 표적을 서로 다른 순서로 만났습니다.</p>
+    <p>${verdict.reason}</p><p>첫 두 구간과 마지막 두 구간은 감도 순서를 바꿔 비교했습니다. 각 쌍에서 두 감도는 같은 표적을 서로 다른 순서로 만났습니다.</p>
     <div class="tbl"><table><thead><tr><th>구간</th><th>감도</th><th>첫 클릭 명중</th><th>최종 명중</th><th>평균 소요 시간</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="fine">시간에는 놓친 표적의 제한 시간도 포함합니다. 두 번 모두 첫 클릭을 더 많이 맞히거나 평균 시간이 5% 이상 짧고, 다른 지표도 같거나 좋아야 우세로 표시합니다. 한 구간에서 절반 미만을 맞히면 판단을 보류합니다. 이 비교는 이번 정지 표적 과제에만 적용됩니다.</p>
+    <p class="fine">시간에는 놓친 표적의 제한 시간도 포함합니다. 두 번 모두 첫 클릭을 더 많이 맞히거나 평균 시간이 5% 이상 짧고, 다른 지표와 최종 명중 수도 같거나 좋아야 우세로 표시합니다. 한 구간이라도 8개 중 6개 미만을 맞히면 데이터 부족입니다. 이 비교는 이번 정지 표적 과제에만 적용됩니다.</p>
     <div class="actions"><button id="btnComparisonBack" class="primary" type="button">8라운드 결과로 돌아가기</button></div>`;
   $('btnComparisonBack').addEventListener('click', () => {
     S = c.parent;
     el.resultSheet.replaceChildren(c.page);
-    $('btnCompare')?.focus();
+    renderDecision();
+    $('btnCopy').focus();
   });
   el.result.hidden = false; el.result.scrollTop = 0;
 }
@@ -2020,7 +1678,7 @@ function startTrack(opt = {}) {
   S = {
     game: base.game, dpi: base.dpi, fov: base.fov, cfg: base.cfg, startSens: base.sens, sens: base.sens, k: degPerCount(base.game, base.sens),
     round: 0, rounds: TRK_DRILLS.map(d => ({ name: d.name, desc: d.desc, n: 1 })), bounds: boundsFor(base.game.style, base.cfg), hist: [], R: null, yaw: 0, pitch: 3,
-    ctl: newCtl(0), cross: null, mT: 0, poll: 8, fps: { n: 0, sum: 0 }, jams: 0, small: false, rec: null,
+    cross: null, mT: 0, poll: 8, fps: { n: 0, sum: 0 }, jams: 0, small: false, rec: null,
     trk: { i: 0, res: [], cur: null, rad: trkRad(base.cfg) },
   };
   buildArena(base.game.arena); setTargetColor(targetColorOf(base.game, base.cfg)); setFov(base.game, base.fov); hideTargets();
@@ -2411,34 +2069,13 @@ function flashHit() {
   clearTimeout(hitTimer); hitTimer = setTimeout(() => el.crosshair.classList.remove('hit'), 200);
 }
 
-const NOTE_WORD = { ok: '정상 범위', accurate: '첫 클릭 안정', edge: '못 미침 · 감도 유지', wait: '조금 벗어남 · 불확실', loose: '들쭉날쭉 · 불확실', warm: '워밍업 · 감도 유지', habit: '손버릇으로 봄', over: '감도 높음', under: '감도 낮음', few: '자료 부족', miss: '명중 부족', fps: '화면 느림 · 보류',
-  direction: '방향별 쏠림 · 보류', probe: '감도 올려 시험', probeWait: '같은 감도로 관찰', probeKept: '개선이 이어짐', restore: '시험 전 감도로 복귀' };
-const noteWord = h => h.fine ? (h.delta > 0 ? '미세 영점 상향' : '미세 영점 하향') : NOTE_WORD[h.note];
-const BAND_TEXT = `${Math.round(-TUNE.LO * 100)}% 못 미침 ~ ${Math.round(TUNE.HI * 100)}% 지나침`;
-const biasWord = b => Math.abs(b) < 0.005 ? '정확' : `${b > 0 ? '지나침' : '못 미침'} ${(Math.abs(b) * 100).toFixed(Math.abs(b) < 0.0995 ? 1 : 0)}%`;
+const NOTE_WORD = { ok: '정상 범위', over: '지나침', under: '못 미침', few: '움직임 부족', fps: '화면 지연', direction: '쏠림 엇갈림', moving: '이동 과제' };
+const noteWord = h => NOTE_WORD[h.note] || h.note;
+const BAND_TEXT = '7% 못 미침 ~ 2% 지나침';
+const biasWord = b => Math.abs(b) < 0.005 ? '정확' : `${b > 0 ? '지나침' : '못 미침'} ${(Math.abs(b) * 100).toFixed(1)}%`;
 function biasText(h) {
-  if (h.note === 'direction') return '같은 감도에서 어떤 방향은 반복해서 지나치고 다른 방향은 못 미쳤습니다. 이번 라운드에서는 감도를 유지합니다.';
-  if (h.note === 'miss') return '맞힌 표적이 절반 미만이라 이 라운드에서는 감도 조정을 보류합니다.';
-  if (h.movingOnly && Math.abs(h.delta) >= 0.0005) return `움직이는 표적의 초탄 추적 탄착 편향과 앞선 라운드 누적 영점을 결합해 감도를 ${(Math.abs(Math.expm1(h.delta)) * 100).toFixed(2)}% 미세 ${h.delta > 0 ? '높입니다' : '낮춥니다'}.`;
-  if (h.note === 'few') return h.movingOnly ? '움직이는 표적은 초기 탐색 구간에서는 감도 판단에 쓰지 않고 그대로 둡니다.' : '첫 움직임을 잴 수 있는 표적이 모자라 감도를 그대로 둡니다.';
-  const m = (Math.abs(h.bias) < 0.005 ? (h.split || h.note === 'loose' ? '첫 움직임이 끝난 곳을 평균 내면 표적과 거의 같습니다.' : '첫 움직임이 표적에 거의 정확히 멈췄습니다.')
-    : `첫 움직임이 표적까지 거리의 평균 ${(Math.abs(h.bias) * 100).toFixed(1)}%만큼 ${h.bias > 0 ? '지나쳐서' : '못 미쳐서'} 끝났습니다.`)
-    + (h.split ? ' 다만 표적마다 끝난 곳이 두 갈래로 크게 갈려 있어, 어느 쪽도 빼지 않고 평균을 냈습니다.' : '');
-  const act = h.note === 'ok' ? '정상 범위라 감도를 그대로 둡니다.'
-    : h.note === 'fps' ? `이 라운드는 평균 ${h.fps} FPS여서 첫 움직임을 구분하기 어렵습니다. 감도를 그대로 둡니다.`
-    : h.note === 'probe' ? '첫 클릭은 잘 맞지만 첫 움직임이 짧은 라운드가 반복됐습니다. 감도를 한 번 올려 보고 같은 값으로 계속 확인합니다.'
-    : h.note === 'probeWait' ? '시험 감도를 유지한 채 첫 움직임의 오차가 계속 줄어드는지 봅니다.'
-    : h.note === 'probeKept' ? '7라운드를 포함한 두 라운드 이상에서 오차가 줄었습니다. 이 감도로 마지막 라운드를 진행합니다.'
-    : h.note === 'restore' ? '지속적인 개선을 확인하기 어려워 시험 전 감도로 돌아갑니다. 마지막 라운드는 그 값으로 진행합니다.'
-    : h.note === 'edge' ? '못 미침만으로는 낮은 감도와 평소 조준 습관을 구분하기 어려워 그대로 둡니다.'
-    : h.note === 'wait' ? '정상 범위를 조금 벗어났지만 한 라운드로는 확실하지 않아 그대로 둡니다.'
-    : h.note === 'loose' ? (h.split ? '못 미친 표적과 지나친 표적이 두 갈래로 크게 갈려 이 라운드만으로는 정상 범위 안인지 밖인지 가릴 수 없습니다. 감도를 그대로 둡니다.' : `표적마다 차이가 커서(오차 ±${(h.se * 100).toFixed(1)}%) 이 라운드만으로는 정상 범위 안인지 밖인지 가릴 수 없습니다. 감도를 그대로 둡니다.`)
-    : h.note === 'warm' ? `정상 범위를 벗어났지만 워밍업은 손이 덜 풀려 있을 수 있어, 크게(${Math.round(TUNE.WARM_MIN * 100)}% 넘게) 벗어났을 때만 감도를 고칩니다. 이번에는 그대로 두고 다음 라운드부터 봅니다.`
-    : h.note === 'habit' ? (Math.abs(h.delta) > 0.0005 ? '감도를 바꿔도 이 쏠림이 따라오지 않았습니다. 손버릇으로 보고 감도를 바꾸기 전으로 되돌립니다.' : '손버릇으로 본 쏠림이라 감도를 그대로 둡니다.')
-    : Math.abs(h.delta) < 0.0005 ? '감도가 넣을 수 있는 한계라 그대로 둡니다.'
-    : h.fine ? `정상 범위에 들어왔으며 누적 탄착·첫 움직임 영점에 맞춰 감도를 ${(Math.abs(Math.expm1(h.delta)) * 100).toFixed(2)}% 미세 ${h.delta < 0 ? '낮춥니다' : '높입니다'}.`
-    : h.delta < 0 ? `감도를 ${(Math.abs(Math.expm1(h.delta)) * 100).toFixed(2)}% 낮춥니다.` : `감도를 ${(Math.abs(Math.expm1(h.delta)) * 100).toFixed(2)}% 높입니다.`;
-  return m + ' ' + act;
+  if (h.movingOnly) return '움직이는 표적은 연습 기록에만 포함합니다.';
+  return `첫 움직임 · ${noteWord(h)}. 같은 감도로 남은 라운드를 측정합니다.`;
 }
 // 첫 클릭 순간 조준점이 표적에서 얼마나 떨어져 있었는지
 function clickText(h) {
@@ -2451,14 +2088,14 @@ function showCard() {
   const g = S.game, sp = S.rounds[S.round], last = S.hist[S.hist.length - 1];
   let html = '';
   if (last) {
-    const pos = 50 + clamp(last.bias / 0.25, -1, 1) * 50, chg = (last.next / last.sens - 1) * 100;
+    const pos = 50 + clamp(last.bias / 0.25, -1, 1) * 50;
     const z0 = 50 + TUNE.LO / 0.25 * 50, zw = (TUNE.HI - TUNE.LO) / 0.25 * 50, ct = clickText(last);
     html += `<p class="eyebrow">라운드 ${last.round + 1} 끝 · ${last.name}</p>
       <p class="stat">명중 ${last.hits} / ${last.n}${last.hits ? ` · 평균 ${(last.avgTime / 1000).toFixed(2)}초` : ''}</p>
       ${ct ? `<p class="stat">${ct}</p>` : ''}
       <div class="meter"><div class="track"><span class="zone" style="left:${z0.toFixed(1)}%;width:${zw.toFixed(1)}%"></span>${last.note === 'few' ? '' : `<span class="dot" style="left:${pos.toFixed(1)}%"></span>`}</div><div class="ends"><span>못 미침</span><span>정확</span><span>지나침</span></div><p class="legend">색칠한 구간이 정상 범위입니다 (${BAND_TEXT})</p></div>
       <p>${biasText(last)}</p>
-      <p class="change"><s>${fmtExact(g, last.sens)}</s> → ${fmtExact(g, last.next)}${g.unit || ''} <small>(${Math.abs(chg) < 0.02 ? '그대로' : fmtPct(chg, 2)})</small></p>
+      <p class="change">측정 감도 ${fmtSens(g, last.sens)}</p>
       <div class="next"><p class="eyebrow">다음 · 라운드 ${S.round + 1} / ${S.rounds.length}</p><h3>${sp.name}</h3><p class="stat">${sp.desc}</p></div>`;
   } else {
     html += `<p class="eyebrow">${g.name} · ${g.arenaName}</p><h3>라운드 1 / ${S.rounds.length} · ${sp.name}</h3>
@@ -2469,184 +2106,88 @@ function showCard() {
 }
 
 // ── 결과 화면 ──
-// 숫자 뒤에 붙는 조사를 마지막 숫자를 읽는 소리에 맞춰 고른다 (6 → 6으로, 2 → 2로)
-function josa(v, kind) {
-  const c = String(v).replace(/%$/, '').slice(-1), pct = /%$/.test(String(v)), bat = !pct && '013678'.includes(c), ro = !pct && '036'.includes(c);
-  return v + (kind === 'ro' ? (ro ? '으로' : '로') : kind === 'eul' ? (bat ? '을' : '를') : kind === 'wa' ? (bat ? '과' : '와') : kind === 'ga' ? (bat ? '이' : '가') : (bat ? '이고' : '고'));
-}
-const jo = (v, kind) => josa(v, kind).slice(String(v).length);   // 조사만
-function recommendation(game, dpi, fin, note, X, runStart) {
-  const okB = judged(note), okA = !X || X.ok !== false, passA = !!X && okA && passed(X.note), passB = passed(note);
-  const bStart = X ? (X.cs ?? runStart ?? fin) : (runStart ?? fin);
-  const c0 = X ? Math.log(bStart / X.fin) : 0, c1 = X ? Math.log(fin / X.fin) : 0;
-  const returning = Math.abs(c0) >= TUNE.CROSS_MIN && c0 * c1 >= 0 && Math.abs(c1) <= 0.5 * Math.abs(c0) && Math.abs(c1) <= 0.075;
-  const unchanged = (a, b) => Math.abs(Math.log(b / a)) < 0.01;
-  const met = passA && passB && closeSens(fin, X.fin);
-  // 두 번 모두 통과했더라도 두 종료값이 5% 넘게 벌어지면, 첫 값 유지 규칙보다 후보 범위를 우선한다.
-  const apart = passA && passB && !met;
-  const anchor = passA && unchanged(X.start, X.fin) && (!passB || met);
-  let pick = 'single';
-  if (X) {
-    if (apart) pick = 'range';
-    else if (anchor || (passA && !passB) || !okB) pick = 'first';
-    else if (!okA || (passB && !passA)) pick = 'second';
-    else if (met) pick = 'middle';
-    else pick = 'second';
+
+function updateDecision(session) {
+  const start = session.cross?.start ?? session.startSens;
+  const d = benchmark.decide(session.evidence, start, session.candidate, session.blind?.winner);
+  session.decision = d;
+  const confirmed = d.status === '변경 권장';
+  const summary = { status: d.status, reason: d.reason, rec: confirmed ? d.value : null, set: d.value, confirmed,
+    candidate: session.candidate, evidence: session.evidence, blind: session.blind ?? null };
+  if (session.rec) {
+    if (!session.rec.end) recFinish({ ...summary, sens: session.sens, again: d.value, note: session.hist.at(-1).note });
+    else { Object.assign(session.rec.end, summary, { again: d.value }); recStore.save(true); }
   }
-  const mid = X ? Math.sqrt(fin * X.fin) : fin;
-  const range = apart ? [Math.min(X.fin, fin), Math.max(X.fin, fin)] : null;
-  const setRange = range ? [roundToStep(game, range[0]), roundToStep(game, range[1])] : null;
-  const confirmed = X ? (pick === 'first' ? passA : pick === 'second' ? passB : pick === 'middle' ? passA && passB : false) : passB;
-  const candidate = pick === 'first' ? X.fin : pick === 'middle' || apart ? mid : fin;
-  const rec = confirmed ? candidate : null, set = confirmed ? roundToStep(game, rec) : null;
-  const [sLo, sHi] = sensLimits(game, dpi);
-  // 게임에 입력할 숫자만 반올림한다. 다음 측정은 화면에 표시한 자릿수와 관계없이 정밀값에서 시작한다.
-  return { rec, set, again: clamp(candidate, sLo, sHi), range, setRange, mid, apart, met, confirmed, sLo, sHi, okA, okB, passA, passB, anchor, returning, pick };
+  if (!session.synthetic && session.historyEntry) {
+    Object.assign(session.historyEntry, { status: d.status, chosen: d.value, confirmed });
+    const my = saved.games[session.game.id];
+    my.sens = d.value;
+    if (confirmed) my.last = { sens: d.value, cm: +cm360(session.game, d.value, session.dpi).toFixed(1), at: Date.now() };
+    store.save(saved);
+  }
+  return d;
 }
-const preciseText = (game, v) => Number(v.toPrecision(7)) + (game.unit || '');
+
+function renderDecision() {
+  const g = S.game, start = S.cross?.start ?? S.startSens, d = S.decision;
+  $('decisionStatus').textContent = d.status;
+  $('decisionValue').textContent = fmtSens(g, d.value);
+  $('decisionReason').textContent = d.reason;
+  $('decisionCm').textContent = cm360(g, d.value, S.dpi).toFixed(1) + ' cm';
+  $('decisionEdpi').textContent = (S.dpi * d.value).toFixed(1);
+  $('decisionChange').textContent = fmtPct((d.value / start - 1) * 100, 1);
+  $('btnCompare').hidden = $('btnCross').hidden = S.candidate == null || !!S.blind;
+  if (S.cross) $('btnCross').hidden = true;
+  $('btnTrackFromResult').textContent = '트래킹 연습 · 감도 ' + fmtSens(g, d.value);
+  const slider = $('decisionSlider');
+  if (slider) slider.textContent = g.uiDec != null && g.uiDec < g.dec
+    ? '정밀 입력 ' + fmtSens(g, d.value) + ' · 기본 슬라이더 표시 ' + d.value.toFixed(g.uiDec) + (g.unit || '') : '';
+  const conv = $('decisionConversions');
+  if (conv) conv.innerHTML = GAMES.filter(o => !o.custom && o.id !== g.id).map(o => {
+    const exact = degPerCount(g, d.value) / o.yaw, converted = roundToStep(o, exact);
+    return `<div><span>${o.name}</span><b>${fmtSens(o, converted)}</b></div>`;
+  }).join('');
+  const last = $('currentHistory');
+  if (last) last.textContent = fmtSens(g, d.value) + ' · ' + d.status;
+  drawChart($('viz'), g, S.hist, d.value, d.reason, d.status === '변경 권장' ? '추천' : '유지');
+}
+
 function showResult() {
-  const g = S.game, dpi = S.dpi, fin = S.sens, H = S.hist, X = S.cross, conf = H[H.length - 1], runStart = S.startSens;
-  const { rec, set, again, range, setRange, apart, met: crossMet, confirmed, sLo, sHi, okA, okB, passA, passB, anchor, pick } = recommendation(g, dpi, fin, conf.note, X, runStart), start = X ? X.start : runStart;
-  const refRec = rec ?? again, refSet = set ?? refRec;
-  const chg = (refSet / start - 1) * 100, cm = cm360(g, refSet, dpi), rerunExact = Math.abs(again / refSet - 1) > 1e-7;
-  const stepOff = Math.abs(refSet / refRec - 1), stepped = !apart && stepOff > 0.004;
-  const noData = !X && H.every(h => !h.aimed && !h.movUsable && !h.clicks);
-  const sure = confirmed;
-  const moving = H.slice(-3, -1).some(h => Math.abs(h.delta) >= TUNE.STABLE);
-  const verdict = conf.note === 'direction' ? '방향별 쏠림 · 보류' : conf.note === 'ok' ? '통과' : conf.note === 'accurate' ? '첫 클릭 안정 · 통과' : conf.note === 'habit' ? '손버릇으로 봄' : conf.note === 'few' ? '자료 부족' : conf.note === 'miss' || conf.note === 'loose' || conf.note === 'edge' || conf.note === 'fps' ? '판단 보류' : '더 맞춰야 함';
-  const fpsAvg = S.fps.n > 30 ? S.fps.n * 1000 / S.fps.sum : (conf.fps || 0);
-  const endText = apart ? rangeEndFormatter(g, range[0], range[1]) : v => fmtExact(g, v);
-  const rangeText = apart ? range.map(endText).join(' ~ ') : '';
-  const heroText = apart ? rangeText + (g.unit || '') : sure ? fmtSens(g, refSet) : fmtExact(g, refRec) + (g.unit || '');
-  const changeLine = noData ? `첫 움직임을 잴 수 있는 표적이 하나도 없어, 시작 감도 <b>${fmtSens(g, start)}</b>${jo(fmtSens(g, start), 'eul')} 그대로 적었습니다. 추천 값이 아닙니다.`
-    : X && !okA && !okB ? '두 측정 모두 8라운드에서 판단을 내리지 못했습니다. 처음 측정이 끝난 값을 그대로 적은 것이고, 확인된 값이 아닙니다.'
-    : apart ? `8라운드를 각각 통과한 두 감도는 <b>${rangeText}</b>입니다. 가운데 값은 아래 단추로 직접 확인할 수 있습니다.`
-    : Math.abs(chg) < 0.08 ? (sure ? `시작 감도 <b>${fmtSens(g, start)}</b>${jo(fmtSens(g, start), 'eul')} 그대로 써도 됩니다.` : `시작 감도 <b>${fmtSens(g, start)}</b>${jo(fmtSens(g, start), 'wa')} 같은 값입니다. 아래 확인 결과를 함께 보세요.`)
-    : `시작 감도 <b>${fmtSens(g, start)}</b>보다 <b>${Math.abs(chg).toFixed(2)}% ${chg > 0 ? '높은' : '낮은'}</b> 정밀 보정 값입니다.` + (sure && g.uiDec != null && g.uiDec < g.dec ? ` <small style="display:block;margin-top:3px;color:var(--muted)">콘솔·설정 파일·직접 입력 시 <b>${fmtSens(g, refSet)}</b>, 게임 내 기본 슬라이더(${g.uiStep}${g.unit || ''} 단위) 반올림 시 <b>${refRec.toFixed(g.uiDec)}${g.unit || ''}</b></small>` : '');
-  const confHead = X ? '교차 측정의 8라운드 확인' : '8라운드 확인';
-  const confLine = conf.note === 'few' ? '8라운드에서 첫 움직임을 잴 수 있는 표적이 모자라 확인하지 못했습니다. [이 감도로 한 번 더]를 해 주세요.'
-    : conf.note === 'direction' ? '8라운드에서 방향에 따라 지나침과 못 미침이 반복됐습니다. 전체 감도 추천을 보류합니다. 아래 방향별 기록에서 최종 확인 라운드를 선택해 보세요.'
-    : conf.note === 'miss' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 거리는 이렇게 재졌지만 표적 ${conf.n}개 가운데 <b>${conf.hits}개</b>만 맞혔습니다. 표적을 절반도 맞히지 못했으므로 통과로 보지 않고 판단을 보류합니다. [이 감도로 한 번 더]를 해 주세요.`
-    : conf.note === 'fps' ? `${confHead} · 측정하는 동안 화면이 1초에 평균 <b>${Math.round(conf.fps || fpsAvg || 30)}장</b>으로 느리게 그려져 첫 움직임과 미세 보정을 정확히 구분하기 어렵습니다. 추천을 보류하니 다른 프로그램을 닫거나 화질을 [낮음]으로 바꾸고 다시 해 주세요.`
-    : conf.note === 'loose' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. ${conf.split ? '못 미친 표적과 지나친 표적이 두 갈래로 크게 갈려' : `표적마다 차이가 커서(측정 오차 ±${(conf.se * 100).toFixed(1)}%)`} 정상 범위(${BAND_TEXT}) 안인지 밖인지 가릴 수 없어 판단을 보류합니다. [이 감도로 한 번 더]를 해 주세요.`
-    : conf.note === 'edge' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 이 정도의 못 미침은 낮은 감도와 조준 습관을 구분하기 어려워 감도를 더 올리지 않았습니다. 확인은 보류합니다.`
-    : conf.note === 'ok' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. ` + (inBand(conf.bias) ? `정상 범위(${BAND_TEXT}) 안입니다.`
-      : `정상 범위(${BAND_TEXT})를 조금 벗어났지만 이 라운드의 측정 오차(±${(conf.se * 100).toFixed(1)}%) 안이라 통과로 봅니다.`)
-    : conf.note === 'accurate' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 표적 ${conf.n}개 중 ${conf.firstHits}개를 첫 클릭에 맞혔고, 앞쪽에 못 미쳐 빗나간 첫 클릭은 없었습니다.${apart ? '' : ' 이 감도를 유지해도 됩니다.'}`
-    : conf.note === 'habit' ? `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 감도를 ${(Math.abs(Math.expm1(S.ctl.habitMove)) * 100).toFixed(0)}% 바꿔도 쏠림이 지속되어, 감도를 되돌린 뒤 이번 라운드에서 확인했습니다.`
-    : `${confHead} · 첫 움직임 평균 <b>${biasWord(conf.bias)}</b>. 정상 범위(${BAND_TEXT})를 벗어나 있어 아직 덜 맞춰졌습니다. [이 감도로 한 번 더]를 해 주세요.`;
-  // 이 방법으로는 가릴 수 없는 범위: 정상 범위의 폭 절반 + 8라운드 측정 오차
-  const half = TUNE.RANGE + (conf.usable ? conf.se : 0.03), rLo = refRec * Math.exp(-half), rHi = refRec * Math.exp(half);
-  const rounded = apart
-    ? `<p class="fine">두 끝값을 ${g.name} 설정 단위로 반올림하면 <b>${fmtSens(g, setRange[0])} ~ ${fmtSens(g, setRange[1])}</b>입니다. [가운데 감도로 확인하기]의 시작값은 <b>${preciseText(g, again)}</b>입니다.</p>`
-    : sure && rerunExact
-    ? `<p class="fine">게임에 넣을 값은 ${g.name}의 설정 단위(${g.step})에 맞춘 <b>${fmtSens(g, refSet)}</b>입니다. [이 감도로 한 번 더]는 반올림 전 값 <b>${preciseText(g, again)}</b>에서 시작합니다.</p>` : '';
-  const exactTip = sure && g.id === 'r6' && stepped
-    ? `<p class="fine">정확히 ${refRec.toFixed(2)}에 맞추려면: 게임 감도는 ${josa(refSet, 'ro')} 두고, 게임을 끈 상태에서 문서 › My Games › Rainbow Six - Siege › (계정 폴더) › GameSettings.ini 의 <b>MouseSensitivityMultiplierUnit</b> 값을 <b>${(0.02 * refRec / refSet).toFixed(6)}</b>${josa((0.02 * refRec / refSet).toFixed(6), 'ro').slice(8)} 바꾸세요. (기본값 0.02)</p>` : '';
-  let crossHtml = '', met = crossMet, crossWord = '';
-  if (X) {
-    const gap = ((Math.max(fin, X.fin) / Math.min(fin, X.fin) - 1) * 100).toFixed(1);
-    const gapText = apart && gap === '5.0' ? '5% 초과' : `${gap}%`;
-    const pair = `처음 측정 ${endText(X.fin)} · 교차 측정 ${endText(fin)}`;
-    if (anchor) {
-      crossWord = passB ? '처음 통과한 감도 유지' : '처음 감도 유지 · 교차 미확인';
-      const reason = passB ? '다른 감도에서 시작해도 두 종료값이 5% 이내로 모였습니다.' : '이번 교차 측정은 통과를 확인하지 못했습니다.';
-      crossHtml = `<div class="cross ${met ? 'met' : 'none'}"><b>교차 확인 · ${crossWord}</b>
-      <p>${pair} (차이 ${gapText}). ${reason} 처음 통과한 감도 ${josa(preciseText(g, refRec), 'eul')} 그대로 유지합니다.</p></div>`;
-    } else if (passA && passB) {
-      crossWord = met ? '두 결과가 만남' : '두 결과가 벌어짐 · 후보 범위';
-      crossHtml = `<div class="cross ${met ? 'met' : 'apart'}"><b>교차 확인 · ${met ? '두 결과가 만났습니다' : '두 결과가 벌어져 있습니다'}</b>
-      <p>${pair} (차이 ${gapText}). ${met ? `가운데 값 ${josa(fmtExact(g, refRec), 'eul')} 추천합니다.` : `각각 통과한 종료값 사이의 차이가 5%를 넘어 후보 범위로 표시합니다.`}</p></div>`;
-    } else {
-      // 두 측정 모두 통과하지 않으면 가까운 값이 나와도 교차 확인 성공으로 보지 않는다.
-      crossWord = '두 값의 일치 확인 안 됨';
-      const why = passA || passB ? `${passA ? '처음' : '이번'} 측정만 통과해 그때 감도 ${josa(preciseText(g, refRec), 'eul')} 추천합니다.`
-        : `두 측정에서 통과한 값이 없습니다. 표시된 ${preciseText(g, refRec)}은 확인된 값이 아닙니다.`;
-      crossHtml = `<div class="cross none"><b>교차 확인 · ${crossWord}</b><p>${pair}. ${why}</p></div>`;
-    }
+  const g = S.game, dpi = S.dpi, H = S.hist, cfg = S.cfg, X = S.cross;
+  const observed = benchmark.assessBaseline(H);
+  S.evidence = X?.evidence ?? observed;
+  S.candidate = X?.candidate ?? benchmark.candidateValue(S.startSens, S.evidence, cfg.tune, g.step, g.dec, sensLimits(g, dpi));
+  if (X && (observed.status === '데이터 부족' || observed.conflict || observed.sign === -X.evidence.sign)) {
+    S.evidence = { ...observed, sign: 0, reason: '후보 감도의 추가 8라운드에서 ' +
+      (observed.status === '데이터 부족' ? '측정 표본이 부족했습니다.' : '조준 방향이 엇갈리거나 반대로 치우쳤습니다.') };
+    S.candidate = null;
+  } else if (!X && S.candidate == null && S.evidence.sign) {
+    S.evidence = { ...S.evidence, reason: cfg.tune === 0 ? '감도 고정 모드로 측정했습니다.' : '게임 설정 단위와 5% 상한 안에 비교할 다른 값이 없습니다.' };
   }
-  const rows = H.map(h => {
-    const d = (h.next / h.sens - 1) * 100;
-    const judge = h.movingOnly ? (Math.abs(d) >= 0.02 ? '이동 추적 미세 보정' : '판단에 안 씀') : !h.confirm ? noteWord(h) : h.note === 'ok' ? '확인 통과' : h.note === 'accurate' ? '첫 클릭 안정 · 통과' : h.note === 'habit' ? '손버릇으로 봄' : h.note === 'few' ? '자료 부족'
-      : h.note === 'direction' ? '방향별 쏠림 · 보류' : h.note === 'miss' ? '명중 부족 · 보류' : h.note === 'fps' ? '화면 느림 · 보류' : h.note === 'loose' ? '들쭉날쭉 · 보류' : h.note === 'edge' ? '못 미침 · 보류' : '범위 벗어남';
-    const chgCell = h.confirm ? '확인만' : Math.abs(d) < 0.02 ? '그대로' : fmtPct(d, 2) + (h.note === 'habit' || h.note === 'restore' ? ' (되돌림)' : '');
-    const bCell = h.movingOnly ? (h.movUsable ? `이동 ${biasWord(h.movBias)}` : '-') : (h.note === 'few' ? '-' : biasWord(h.bias));
-    return `<tr><td>${h.round + 1}. ${h.name}</td><td>${fmtExact(g, h.sens)}</td><td>${h.hits} / ${h.n}</td><td>${h.n ? `${h.firstHits} / ${h.n}` : '-'}</td><td>${h.clicks ? Math.round(h.clickOff * 100) + '%' : '-'}</td><td>${bCell}</td><td>${judge}</td><td>${chgCell}</td></tr>`;
-  }).join('');
-  const k = degPerCount(g, refSet);
-  const conv = GAMES.filter(o => !o.custom && o.id !== g.id).map(o => {
-    const ex = k / o.yaw, r = roundToStep(o, ex);
-    return `<div><span>${o.name}</span><b>${fmtSens(o, r)}${Math.abs(r / ex - 1) > 0.01 ? ` <small>정확히 ${ex.toFixed(o.dec + 2)}</small>` : ''}</b></div>`;
-  }).join('');
-  // 같은 게임·같은 DPI로 지금까지 잰 값 (전체 기록은 모두 보여 주고, 추천 평균은 8라운드를 통과한 판으로만 계산한다)
+  const start = X?.start ?? S.startSens;
   const my = (saved.games || {})[g.id] || {};
   const aimSummary = summarizeAimRun(H);
-  const comparisonValues = (apart ? setRange : [roundToStep(g, start), refSet]);
-  const canCompare = (sure || apart) && comparisonValues[0] !== comparisonValues[1];
-  const comparisonLabels = apart ? ['낮은 후보', '높은 후보'] : ['시작 설정', '추천 후보'];
-  const cfg = S.cfg;
   const conditions = JSON.stringify([S.fov, cfg.size, cfg.dist, cfg.count, cfg.style, cfg.speed, cfg.tune, G.rawInput, inK()]);
   const runs = [...(my.runs || []), {
     rev: REC.rev, firstBasis: REC.firstBasis,
-    sens: fin, dpi, yaw: g.yaw, at: Date.now(), note: conf.note, cross: !!X, conditions,
+    sens: S.sens, dpi, yaw: g.yaw, at: Date.now(), note: H.at(-1).note, cross: !!X, conditions,
     aimScore: aimSummary.lateScore, totalScore: aimSummary.totalScore,
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
   }].slice(-8);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
   const comparable = same.filter(r => r.conditions === conditions);
-  const passSame = comparable.filter(r => passed(r.note));
-  const menuSens = sure ? again : passA ? X.fin : (my.sens ?? runStart);
-  let runsHtml = '';
-  if (same.length) {
-    let avgLine = '';
-    if (passSame.length >= 2) {
-      const vals = passSame.map(r => r.sens), lo = Math.min(...vals), hi = Math.max(...vals);
-      if (closeSens(lo, hi)) {
-        const gm = Math.exp(vals.reduce((sum, v) => sum + Math.log(v), 0) / vals.length);
-        avgLine = `8라운드를 통과한 ${vals.length}번의 평균은 <b>${fmtExact(g, gm)}</b>입니다. 가장 낮은 값과 높은 값의 차이는 ${((hi / lo - 1) * 100).toFixed(1)}%입니다.`;
-      } else {
-        const formatEnd = rangeEndFormatter(g, lo, hi);
-        avgLine = `8라운드를 통과한 ${vals.length}번의 종료값은 <b>${formatEnd(lo)} ~ ${formatEnd(hi)}</b>입니다. 차이가 5%를 넘어 후보 범위로 표시합니다.`;
-      }
-    } else if (passSame.length === 1) {
-      avgLine = `8라운드를 통과한 측정은 <b>${fmtExact(g, passSame[0].sens)}</b>에서 1번입니다.`;
-    } else {
-      avgLine = '8라운드 통과가 확인된 기록은 아직 없습니다.';
-    }
-    runsHtml = `<h3 class="sec">지금까지 잰 값 · ${same.length}번 (${g.name}, ${dpi} DPI)</h3>
-      <div class="runs">${same.map((r, i) => `<span${i === same.length - 1 ? ' class="now"' : ''}>${fmtExact(g, r.sens)}${!r.note ? ' (판정 기록 없음)' : passed(r.note) ? '' : judged(r.note) ? ' (미통과)' : ' (판단 보류)'}</span>`).join('')}<button type="button" class="ghost sm" id="btnClearRuns">기록 지우기</button></div>
-      <p class="fine">과제·시야각·입력 조건이 같은 기록 ${comparable.length}개 기준입니다. ${avgLine}</p>`;
+
+  const runsHtml = `<h3 class="sec">최근 측정 · ${g.name}, ${dpi} DPI</h3>
+    <div class="runs">${same.slice(0,-1).map(r => `<span>${fmtSens(g, r.chosen ?? r.sens)} · ${['변경 권장','유지','데이터 부족'].includes(r.status) ? r.status : '이전 판 측정'}</span>`).join('')}
+    <span class="now" id="currentHistory"></span><button class="ghost sm" id="btnClearRuns" type="button">기록 지우기</button></div>`;
+  if (!S.synthetic) {
+    saved.games = saved.games || {};
+    saved.games[g.id] = { ...my, runs };
+    S.historyEntry = runs.at(-1);
   }
-  const preferred = my.crossDir === -1 ? 1 : -1;
-  const cs = X ? 0 : crossStart(g, dpi, runStart, fin, preferred), canCross = !X && okB && crossFar(fin, cs);
-  // 8라운드를 통과했으면 교차 확인을 먼저 권하고, 아직 덜 맞춰졌거나 판단을 못 내렸으면 같은 감도로 한 번 더 하는 것을 먼저 권한다
-  const crossFirst = canCross && sure;
-  const crossBtn = canCross ? `<button type="button" class="${crossFirst ? 'primary' : 'ghost'}" id="btnCross">교차 확인 · 감도 ${fmtExact(g, cs)}에서 다시 시작</button>` : '';
-  const againLabel = apart ? `가운데 감도로 확인하기 · ${preciseText(g, again)}에서` : `이 감도로 한 번 더${rerunExact ? ` · ${preciseText(g, again)}에서` : ''}`;
-  const againBtn = `<button type="button" class="${crossFirst ? 'ghost' : 'primary'}" id="btnAgain">${againLabel}</button>`;
-  const crossNote = X ? '' : canCross ? '<p class="fine">교차 확인은 다른 감도에서 시작해 비슷한 값으로 돌아오는지 봅니다. 감도가 거의 안 바뀐 경우에는 시작 방향을 번갈아 바꿉니다. 3~4분 걸립니다.</p>'
-    : !okB ? '<p class="fine">교차 확인은 8라운드에서 판단이 내려진 측정에서만 할 수 있습니다. 먼저 [이 감도로 한 번 더]를 해 주세요.</p>'
-    : `<p class="fine">감도 ${josa(fmtExact(g, fin), 'ga')} 이 DPI에서 이 페이지가 잴 수 있는 범위(${fmtExact(g, sLo)} ~ ${fmtExact(g, sHi)})의 끝에 가까워, 충분히 다른 감도에서 시작할 수 없어 교차 확인을 할 수 없습니다.</p>`;
-  // 판단이 내려지지 않았거나 교차 확인이 벌어진 값에는 "추천 감도"라는 말을 붙이지 않는다
-  const headWord = noData ? '측정하지 못했습니다' : apart ? '교차 확인 후보 범위' : !sure ? '측정이 끝난 감도 · 확인 안 됨' : '추천 감도';
-  // 측정 환경과, 결과를 믿기 어렵게 만드는 사정
-  const warn = [];
-  if (fpsAvg && fpsAvg < 50) warn.push(`측정하는 동안 화면이 1초에 평균 ${Math.round(fpsAvg)}장으로 느리게 그려졌습니다. 화면이 느리면 조준이 평소와 달라집니다. 다른 프로그램을 닫거나 처음 화면에서 화질을 [낮음]으로 바꾸고 다시 해 보세요.`);
-  const allN = S.hist.reduce((a, h) => a + h.n, 0), hitN = S.hist.reduce((a, h) => a + h.hits, 0);
-  if (allN && hitN < TUNE.HIT_MIN * allN) warn.push(`표적 ${allN}개 가운데 ${hitN}개만 맞혔습니다. 감도는 첫 움직임의 거리로만 고치기 때문에, 표적을 절반도 못 맞힌 이번 결과는 믿기 어렵습니다.`);
-  if (sure && stepOff > 0.04) warn.push(`${g.name}에서 넣을 수 있는 단위(${g.step}) 때문에 추천 감도(${fmtSens(g, refSet)}, 한 바퀴 ${cm.toFixed(1)} cm)가 측정된 값(${fmtExact(g, refRec)}, 한 바퀴 ${cm360(g, refRec, dpi).toFixed(1)} cm)과 ${(stepOff * 100).toFixed(0)}% 다릅니다. 손에 느껴질 만한 차이입니다. ${g.id === 'r6' ? '아래에 적은 방법으로 정확한 값을 맞추거나, ' : ''}마우스 DPI를 낮추면 같은 손 움직임에 감도 숫자가 커져서 단위에 더 가깝게 맞출 수 있습니다.`);
-  if (S.jams && S.jams >= 0.25 * allN) warn.push(`표적 ${allN}개 가운데 ${S.jams}개에서 조준하는 도중에 화면이 순간적으로 멈춰, 그 표적들은 감도 판단에서 뺐습니다. 남은 표적이 적어 이번 결과는 믿기 어렵습니다. 다른 프로그램을 닫거나 처음 화면에서 화질을 [낮음]으로 바꾸고 다시 해 보세요.`);
-  else if (S.jams) warn.push(`조준하는 도중에 화면이 순간적으로 멈춘 표적 ${S.jams}개는 감도 판단에서 뺐습니다.`);
-  if (G.rawInput === false) warn.push(`이 브라우저는 마우스 값을 윈도우 포인터 속도·가속 설정을 거쳐 받았습니다${G.inScale !== 1 ? `(입력 보정 ×${G.inScale.toFixed(2)} 적용)` : ''}. 그 설정이 기본값이 아니면 실제 게임과 다르게 느껴졌을 수 있습니다. 크롬이나 엣지에서 다시 하거나, 처음 화면의 [DPI 확인하기]로 차이를 확인해 주세요.`);
-  if (S.small) warn.push('모니터 화면보다 꽤 작은 창에서 쟀습니다. 게임할 때와 보이는 크기가 달라 결과가 조금 다를 수 있으니, 전체 화면으로 한 번 더 해 보는 것을 권합니다.');
-  const env = envParts();
-  if (fpsAvg) env.splice(Math.abs((window.devicePixelRatio || 1) - 1) > 0.01 ? 3 : 2, 0, `측정 중 1초에 평균 ${Math.round(fpsAvg)}장`);
-  if (fpsAvg && S.poll >= 6 && 1000 / S.poll < 0.75 * fpsAvg) env.push(`마우스 값은 1초에 약 ${Math.round(200 / S.poll) * 5}번 들어옴(화면보다 느려, 값이 들어온 때에 맞춰 쟀습니다)`);
-  const envHtml = (warn.length ? `<ul class="warn">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : '') + `<p class="fine">측정 환경 · ${env.join(' · ')}</p>`;
-  // 측정 기록: 이번 측정을 마무리해 적고, 파일로 저장하는 단추를 둔다
+  updateDecision(S);
   const run = S.rec;
-  recFinish({ sens: fin, rec, set, confirmed, again, range, note: conf.note, cross: X ? { okA, okB, passA, passB, anchor, pick, apart } : null });
   const recN = REC.runs.filter(r => r.end).length;
   const recHtml = !run ? '' : `<div class="recbox">
       <b>측정 기록 (자동 보관됨)</b>
@@ -2654,50 +2195,31 @@ function showResult() {
       <div class="feel" role="group" aria-label="마지막 라운드의 감도가 손에 어땠는지"><span>마지막 라운드의 감도가 손에는 어땠나요? (선택)</span>${FEEL.map(f => `<button type="button" class="ghost sm" data-v="${f[0]}" aria-pressed="false">${f[1]}</button>`).join('')}</div>
       <div class="recrow"><button type="button" class="ghost" id="btnRecSave">기록 파일 저장 · 측정 ${recN}번</button><span id="recMsg" role="status"></span></div>
     </div>`;
-  const kpiCm = apart ? `${cm360(g, range[1], dpi).toFixed(1)} ~ ${cm360(g, range[0], dpi).toFixed(1)} cm` : `${cm.toFixed(1)} cm`;
-  const kpiEdpi = apart ? `${(dpi * range[0]).toFixed(1)} ~ ${(dpi * range[1]).toFixed(1)}` : `${(dpi * refSet).toFixed(1)}`;
-  const kpiChg = apart ? `${fmtPct((range[0] / start - 1) * 100, 1)} ~ ${fmtPct((range[1] / start - 1) * 100, 1)}` : (Math.abs(chg) < 0.08 ? '같음' : fmtPct(chg, 2));
+
+  const ev = S.evidence;
+  const evidenceLine = `유효 라운드 ${ev.rounds}회 · 정지 표적 적중 ${ev.hits}개 · 두 라운드 이상 측정한 방향 ${ev.directions}/8` +
+    (ev.interval ? ` · 평균 오차의 95% 추정 구간 ${ev.interval.map(v => fmtPct(v * 100, 1)).join(' ~ ')}` : '');
+  const rows = H.map(h => `<tr><td>${h.round+1}. ${h.name}</td><td>${fmtSens(g, h.sens)}</td><td>${h.hits} / ${h.n}</td><td>${h.firstHits} / ${h.n}</td><td>${h.usable ? biasWord(h.bias) : '—'}</td><td>${noteWord(h)}</td></tr>`).join('');
   el.resultSheet.innerHTML = `
-    <div class="res-head">
-      <div>
-        <p class="eyebrow">${g.name} · ${dpi} DPI · ${g.arenaName}</p>
-        <h2>${headWord}</h2>
-        <div class="hero"><span class="num">${heroText}</span><button type="button" class="ghost sm" id="btnCopy">복사</button></div>
-        <p class="sub">${changeLine}</p>
-      </div>
-      <div class="kpis">
-        <div><small>한 바퀴(360°) 거리</small><b>${kpiCm}</b></div>
-        <div><small>DPI × 감도</small><b>${kpiEdpi}</b></div>
-        <div><small>시작 감도 대비</small><b>${kpiChg}</b></div>
-        ${X ? `<div><small>교차 확인</small><b>${crossWord}</b></div>` : `<div><small>8라운드 확인</small><b>${verdict}</b></div>`}
-      </div>
-    </div>
-    <p class="confirm">${confLine}</p>
-    ${canCompare ? '<button class="primary" type="button" id="btnCompare">두 감도를 같은 과제로 비교 · 32개 표적</button>' : ''}
-    ${crossHtml}
-    ${sure ? `<p class="fine">이 측정으로 가릴 수 없는 범위는 <b>${fmtExact(g, rLo)} ~ ${fmtExact(g, rHi)}</b>(±${(half * 100).toFixed(0)}%)입니다. 이 안에서는 어느 값이 더 낫다고 말할 수 없으니, 써 보고 편한 쪽으로 옮겨도 됩니다.</p>` : ''}
-    ${moving ?'<p class="fine">6~7라운드에도 감도가 3.5% 넘게 바뀌었습니다. 결과가 아직 안정되지 않았다면 한 번 더 확인해 보세요.</p>' : ''}
-    ${rounded}${exactTip}
-    ${envHtml}
-    ${(sure && passB || apart) ? buildPrecisionTunePanel(g, H, S.ctl, fin, refRec, refSet, rangeText) : ''}
+    <div class="res-head"><div><p class="eyebrow">${g.name} · ${dpi} DPI · ${X ? '후보 추가 측정' : '8라운드 측정'}</p>
+      <h2 id="decisionStatus"></h2><div class="hero"><span class="num" id="decisionValue"></span><button type="button" class="ghost sm" id="btnCopy">복사</button></div>
+      <p class="sub" id="decisionReason"></p><small id="decisionSlider"></small></div>
+      <div class="kpis"><div><small>한 바퀴(360°) 거리</small><b id="decisionCm"></b></div>
+      <div><small>DPI × 감도</small><b id="decisionEdpi"></b></div><div><small>시작 감도 대비</small><b id="decisionChange"></b></div></div></div>
+    <h3 class="sec">판정 근거</h3><p>${evidenceLine}</p>
+    <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
+    <button class="primary" type="button" id="btnCompare">두 감도를 블라인드 비교 · 32개 표적</button>
+    <button class="ghost" type="button" id="btnCross">후보 감도로 8라운드 교차 확인</button>
+    <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
     <h3 class="sec">8방향 첫 조준 기록</h3>
-    <label>측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round + 1}. ${h.name} · 감도 ${fmtExact(g, h.sens)}</option>`).join('')}</select></label>
+    <label>측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label>
     <div id="directionTable" class="tbl"></div>
-    <p class="fine">정지 표적만 집계합니다. 첫 조준 오차는 표적 거리 대비 지나침(+)·못 미침(−)의 중앙값입니다. 유효 움직임 3개부터 표시합니다. 전체 기록에는 서로 다른 감도와 크기의 표적이 섞일 수 있습니다.</p>
-    <div id="aimDash"></div>
-    <div class="viz" id="viz"></div>
-    <h3 class="sec">라운드별 기록</h3>
-    <div class="tbl"><table><thead><tr><th>라운드</th><th>쓴 감도</th><th>명중</th><th>첫 클릭 명중</th><th>클릭 순간 거리</th><th>첫 움직임</th><th>판정</th><th>감도 변화</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="fine">클릭 순간 거리는 첫 클릭이 표적 중심에서 얼마나 떨어졌는지를 반지름에 견준 값입니다. 100% 이하면 명중입니다. 감도 조절에는 첫 움직임이 표적에 닿은 거리와 첫 클릭이 앞뒤로 빗나간 방향을 함께 씁니다.</p>
+    <p class="fine">정지 표적의 첫 조준 오차 중앙값을 표시합니다. 양수는 지나침, 음수는 못 미침입니다. 방향별 중앙값은 유효 움직임 3개부터 표시합니다.</p>
+    <div id="aimDash"></div><div class="viz" id="viz"></div>
+    <h3 class="sec">라운드별 기록</h3><div class="tbl"><table><thead><tr><th>라운드</th><th>쓴 감도</th><th>명중</th><th>첫 클릭 명중</th><th>첫 움직임</th><th>관찰</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${runsHtml}
-    ${sure && !g.custom ? `<h3 class="sec">다른 게임에서 한 바퀴 거리(${cm.toFixed(1)} cm)를 똑같이 맞추려면 · ${dpi} DPI 기준</h3><div class="conv">${conv}</div>` : ''}
-    <div class="actions">
-      ${crossFirst ? crossBtn + againBtn : againBtn + crossBtn}
-      <button type="button" class="ghost" id="btnTrackFromResult">트래킹 연습 · 감도 ${fmtExact(g, again)}</button>
-      <button type="button" class="ghost" id="btnBack">게임 다시 고르기</button>
-    </div>
-    ${crossNote}
-    ${recHtml}`;
+    ${g.custom ? '' : '<h3 class="sec">같은 회전 거리의 다른 게임 설정</h3><div class="conv" id="decisionConversions"></div>'}
+    <div class="actions"><button class="ghost" id="btnAgain" type="button">이 감도로 한 번 더</button><button class="ghost" id="btnTrackFromResult" type="button">트래킹 연습</button><button class="ghost" id="btnBack" type="button">게임 다시 고르기</button></div>${recHtml}`;
   if (run) {
     $('btnRecSave').addEventListener('click', () => {
       recSaveWhenReady($('recMsg'), '저장하지 못했습니다. 브라우저의 다운로드 설정을 확인해 주세요.');
@@ -2710,8 +2232,6 @@ function showResult() {
       if (REC.runs.includes(run)) recStore.save(true);   // 비워진 판의 느낌은 다시 보관하지 않는다
     });
   }
-  const tipBase = okB ? '7라운드까지 맞추고 8라운드에서 확인한 값' : '7라운드까지 맞춘 값 · 8라운드에서는 판단을 내리지 못함';
-  const chartSens = apart ? fin : refSet, chartLabel = sure ? '추천' : '종료';
   const directionRound = $('directionRound');
   const drawDirections = () => {
     const trials = directionRound.value === '' ? aimSummary.allTrials : H[Number(directionRound.value)].trials;
@@ -2720,111 +2240,32 @@ function showResult() {
   };
   directionRound.addEventListener('change', drawDirections);
   drawDirections();
-  if (canCompare) $('btnCompare').addEventListener('click', () => startComparison(comparisonValues, comparisonLabels));
+
+  $('btnCompare').addEventListener('click', () => startComparison([start, S.candidate], ['시작 감도', '비교 후보']));
+  $('btnCross').addEventListener('click', () => {
+    const cross = { start, candidate: S.candidate, evidence: S.evidence };
+    el.inSens.value = S.candidate; onInput(); startRun(performance.now(), { cross });
+  });
   if (aimSummary.totClicks) renderAimDashboard($('aimDash'), g, H, comparable, aimSummary);
-  drawChart($('viz'), g, H, chartSens, noData ? '잴 수 있는 첫 움직임이 없어 시작 감도를 그대로 적은 것'
-    : apart ? `교차 측정의 8라운드 확인값 ${endText(fin)} (처음 측정 ${endText(X.fin)}과 벌어져 후보 범위로 표시)`
-    : X && pick !== 'middle' ? `${pick === 'first' ? '처음' : '교차'} 측정의 종료값${stepped ? ' · 설정 단위에 맞춤' : ''}`
-    : X ? `처음 측정 ${josa(fmtExact(g, X.fin), 'wa')} 이번 측정 ${fmtExact(g, fin)}의 가운데 값${stepped ? '을 설정 단위에 맞춘 값' : ''} · 두 결과가 5% 안으로 만나 추천`
-    : stepped ? `${okB ? '8라운드에서 확인한 값' : '7라운드까지 맞춘 값'} ${fmtExact(g, fin)}에서 설정 단위에 맞춘 값${okB ? '' : ' · 8라운드에서는 판단을 내리지 못함'}` : tipBase, chartLabel);
-  $('btnCopy').addEventListener('click', e => {
-    const txt = apart ? rangeText : sure ? refSet.toFixed(g.dec) : fmtExact(g, refRec);
-    const done = () => { e.target.textContent = '복사됨'; setTimeout(() => { e.target.textContent = '복사'; }, 1400); };
-    const manual = () => { e.target.textContent = '숫자를 직접 복사해 주세요'; };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done, manual); else manual();
+  renderDecision();
+  $('btnCopy').addEventListener('click', async e => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(String(S.decision.value)); b.textContent = '복사됨'; }
+    catch { b.textContent = '숫자를 직접 복사해 주세요'; }
   });
-  if (canCross) $('btnCross').addEventListener('click', () => {
-    if (!G.sim && steadyRun(runStart, fin)) {
-      saved.games = saved.games || {};
-      saved.games[g.id] = { ...saved.games[g.id], crossDir: Math.sign(cs - fin) };
-    }
-    el.inSens.value = cs; onInput(); startRun(performance.now(), { cross: { fin, start: runStart, cs, ok: true, note: conf.note } });
-  });
-  $('btnAgain').addEventListener('click', () => { el.inSens.value = again; onInput(); startRun(); });
-  $('btnBack').addEventListener('click', () => { toMenu(); el.inSens.value = menuSens; onInput(); });
-  $('btnTrackFromResult').addEventListener('click', () => startTrack({ keep: true, sens: again }));
+  $('btnAgain').addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(); });
+  $('btnBack').addEventListener('click', () => { const v = S.decision.value; toMenu(); el.inSens.value = v; onInput(); });
+  $('btnTrackFromResult').addEventListener('click', () => startTrack({ keep: true, sens: S.decision.value }));
   const clr = $('btnClearRuns');
   if (clr) clr.addEventListener('click', () => {
-    if (saved.games && saved.games[g.id]) { saved.games[g.id].runs = []; store.save(saved); }
+    if (!S.synthetic && saved.games?.[g.id]) { saved.games[g.id].runs = []; store.save(saved); }
     const box = clr.parentNode;
     if (box.nextElementSibling && box.nextElementSibling.classList.contains('fine')) box.nextElementSibling.remove();
     box.innerHTML = '<span>기록을 지웠습니다</span>';
   });
-  if (!G.sim || G.simKeep) {
-    saved.games = saved.games || {};
-    const next = { ...my, sens: menuSens, runs };
-    if (sure) next.last = { sens: refSet, cm: +cm.toFixed(1), at: Date.now() };
-    saved.games[g.id] = next;
-    store.save(saved);
-  }
   el.result.hidden = false; el.result.scrollTop = 0;
 }
 
-// ── 정밀 감도 산출 내역 (다중 사격 신호 → 영점 감도 역산 분석) ──
-function buildPrecisionTunePanel(g, H, ctl, fin, refRec, refSet, rangeText) {
-  const validH = H.filter(h => !h.movingOnly && h.usable >= 4);
-  const lateH = validH.slice(-3);
-  const avg = (arr, fn, def = 0) => arr.length ? arr.reduce((a, x) => a + fn(x), 0) / arr.length : def;
-  const lateBias = avg(lateH, h => h.bias ?? TUNE.B0, TUNE.B0);
-  const lateClickBias = avg(H.slice(-3), h => h.clickBias ?? 0, 0);
-  const lateClickCenter = avg(H.slice(-3), h => h.clickCenter ?? 0, 0);
-  const lateDetail = avg(lateH, h => h.detailBias ?? h.bias ?? TUNE.B0, TUNE.B0);
-  const post = estimatePosterior(fin, H.length - 1, ctl || newCtl());
-  // 8라운드 확인 라운드까지 포함한 전체 사후 이론 영점 감도
-  const conf = H[H.length - 1];
-  let theoZero = post.zeroSens || fin;
-  if (conf && !conf.movingOnly && conf.usable >= 4 && conf.se <= TUNE.SE_OK * 1.2) {
-    const cDev = (conf.detailBias ?? conf.bias) - TUNE.B0;
-    const z8 = fin * Math.exp(clamp(-cDev / Math.max(0.5, post.slope || 0.82), -0.06, 0.06));
-    theoZero = Math.sqrt(theoZero * z8);
-  }
-  const activeRounds = H.filter(h => !h.confirm && Math.abs(h.delta || 0) >= 0.0002);
-  const fineRounds = activeRounds.filter(h => h.fine || Math.abs(Math.expm1(h.delta)) < 0.035);
-  const maxStepPct = activeRounds.length ? Math.max(...activeRounds.map(h => Math.abs(Math.expm1(h.delta)) * 100)) : 0;
-  const minStepPct = activeRounds.length ? Math.min(...activeRounds.map(h => Math.abs(Math.expm1(h.delta)) * 100)) : 0;
-  const devFromB0 = (lateBias - TUNE.B0) * 100;
-  const stepsHtml = H.map(h => {
-    const pct = (h.next / h.sens - 1) * 100;
-    const tag = h.confirm ? `8R 확인 ${fmtExact(g, h.sens)}`
-      : Math.abs(pct) < 0.02 ? `${h.round + 1}R 유지(${fmtExact(g, h.sens)})`
-      : `${h.round + 1}R ${fmtExact(g, h.sens)}→${fmtExact(g, h.next)} <small>(${fmtPct(pct, 2)})</small>`;
-    return `<span class="prec-step${h.fine ? ' fine' : ''}">${tag}</span>`;
-  }).join('');
-  return `
-    <div class="prec-wrap">
-      <div class="prec-head">
-        <h3>정밀 감도 산출 내역 (다중 과녁 사격 신호 → 영점 역산)</h3>
-        <span class="prec-badge">조절 라운드 ${activeRounds.length}회 (미세 조율 ${fineRounds.length}회) · 단위 ${g.step}${g.unit || ''}</span>
-      </div>
-      <div class="prec-cards">
-        <div class="prec-card">
-          <small>1. 1차 플릭 탄도 영점 (목표 −2.50%)</small>
-          <b>${biasWord(lateBias)} (${(lateBias * 100).toFixed(2)}%)</b>
-          <span>영점 대비 잔여 편차 <b>${fmtPct(devFromB0, 2)}p</b></span>
-        </div>
-        <div class="prec-card">
-          <small>2. 초탄 과녁 중심 탄착 편향</small>
-          <b>${Math.abs(lateClickBias) < 0.0005 ? '정중앙 (0.00%)' : fmtPct(lateClickBias * 100, 2)}</b>
-          <span>반지름 대비 앞뒤 치우침 <b>${fmtPct(lateClickCenter * 100, 1)}</b></span>
-        </div>
-        <div class="prec-card">
-          <small>3. 다중 신호 합성 오차 · 수렴 폭</small>
-          <b>${fmtPct((lateDetail - TUNE.B0) * 100, 2)}p</b>
-          <span>${activeRounds.length ? `보정 폭 ${minStepPct.toFixed(2)}% ~ ${maxStepPct.toFixed(2)}%` : '시작 감도 영점 일치 (보정 0%)'}</span>
-        </div>
-        <div class="prec-card">
-          <small>${rangeText ? '4. 이번 측정의 회귀 역산 이론 영점' : '4. 회귀 역산 이론 영점 vs 확정값'}</small>
-          <b>${theoZero.toFixed(Math.max(3, g.dec))}${g.unit || ''}</b>
-          ${rangeText ? `<span>두 8R 통과값 <b>${rangeText}${g.unit || ''}</b> · 단일 확정값 없음</span>` : `<span>8R 검증 <b>${fmtSens(g, refSet)}</b>${g.uiDec != null && g.uiDec < g.dec ? ` (슬라이더 ${refRec.toFixed(g.uiDec)})` : ''}</span>`}
-        </div>
-      </div>
-      <div class="prec-steps">
-        <span>단계별 미세 수렴 경로:</span>${stepsHtml}
-      </div>
-    </div>`;
-}
-
-// ── 에임 상승 & 과녁 사격 분석 대시보드 ──
 function firstClickTotals(rounds) {
   let hits = 0, targets = 0;
   for (const round of rounds) {
@@ -3108,7 +2549,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       return {
         label: `${h.round + 1}R`,
         s1: cOff, s2: bAbs,
-        tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>첫 클릭 중심 거리: 반지름의 ${cOff}% (100% 이하 명중)</span><span>첫 움직임: ${h.note === 'few' ? '이동 과녁(제외)' : biasWord(h.bias)}</span><span>판정: ${noteWord(h) || h.note}</span>`,
+        tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>첫 클릭 중심 거리: 반지름의 ${cOff}% (100% 이하 명중)</span><span>첫 움직임: ${h.movingOnly ? '이동 표적(제외)' : h.note === 'few' ? '자료 부족' : biasWord(h.bias)}</span><span>판정: ${noteWord(h) || h.note}</span>`,
       };
     });
     series = [
@@ -3130,7 +2571,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
         return {
           label: `${idx + 1}판`,
           s1: sc, s2: fr, firstBasis,
-          tip: `<b>${idx + 1}번째 측정 (${r.cross ? '교차 확인' : '기본 측정'})</b><span>종료 감도: ${fmtExact(g, r.sens)} (${passed(r.note) ? '통과' : '미통과/보류'})</span><span>${scoreLabel}: ${Number.isFinite(sc) ? sc + '점' : '기록 없음'}</span><span>첫 클릭 명중률: ${Number.isFinite(fr) ? fr + '% (' + basisLabel + ')' + counts : '기록 없음'}</span>${r.avgTime ? `<span>평균 제압 시간: ${r.avgTime} ms</span>` : ''}`,
+          tip: `<b>${idx + 1}번째 측정 (${r.cross ? '교차 확인' : '기본 측정'})</b><span>종료 감도: ${fmtExact(g, r.sens)} (${['유지', '데이터 부족', '변경 권장'].includes(r.status) ? r.status : '이전 판 측정'})</span><span>${scoreLabel}: ${Number.isFinite(sc) ? sc + '점' : '기록 없음'}</span><span>첫 클릭 명중률: ${Number.isFinite(fr) ? fr + '% (' + basisLabel + ')' + counts : '기록 없음'}</span>${r.avgTime ? `<span>평균 제압 시간: ${r.avgTime} ms</span>` : ''}`,
         };
       });
       if (pts.some((p, i) => i > 0 && p.firstBasis !== pts[i - 1].firstBasis)) {
@@ -3413,21 +2854,20 @@ function simulate(o = {}) {
       }
     }
     const m = Math.max(1, trk.n - trk.miss);
-    const result = G.phase === 'result' ? recommendation(S.game, S.dpi, S.sens, S.hist.at(-1).note, S.cross, S.startSens) : null;
+    const result = G.phase === 'result' ? { ...S.decision, candidate: S.candidate, evidence: S.evidence } : null;
     return {
       result,
       phase: G.phase, game: base.id, start: +(+start).toFixed(4), ideal, final: +S.sens.toFixed(4), ratio: +(S.sens / ideal).toFixed(3), vsStart: +(S.sens / start).toFixed(3),
-      ctl: { ...S.ctl }, track: { n: trk.n, miss: trk.miss, mean: +(trk.sum / m).toFixed(4), abs: +(trk.abs / m).toFixed(4) }, poll: +S.poll.toFixed(2), jams: S.jams,
+      track: { n: trk.n, miss: trk.miss, mean: +(trk.sum / m).toFixed(4), abs: +(trk.abs / m).toFixed(4) }, poll: +S.poll.toFixed(2), jams: S.jams,
       rounds: S.hist.map(h => ({ sens: +h.sens.toFixed(4), hits: `${h.hits}/${h.n}`, usable: h.usable, w: +h.weight.toFixed(1), bias: +h.bias.toFixed(3), se: +h.se.toFixed(3), note: h.note, delta: +h.delta.toFixed(3), first: `${h.firstHits}/${h.n}`, off: +h.clickOff.toFixed(2) })),
     };
   };
   try {
     const A = once(start0);
     if (!o.cross || G.phase !== 'result') return A;
-    // 화면에서는 판단이 내려진 측정에서만 교차 확인 단추가 나오지만, 점검할 때는 그렇지 않은 경우도 억지로 이어 본다
-    const finA = S.sens, noteA = S.hist[S.hist.length - 1].note, csA = crossStart(S.game, S.dpi, start0, finA, o.crossDir);
-    const B = once(csA, { fin: finA, start: start0, cs: csA, ok: judged(noteA), note: noteA });
-    return { A, B, crossStart: +csA.toFixed(4), crossFar: crossFar(finA, csA), gap:+Math.abs(Math.log(B.final / A.final)).toFixed(3), recommendation: B.result?.rec ?? null, mid: +Math.sqrt(A.final * B.final).toFixed(4), midRatio: +(Math.sqrt(A.final * B.final) / ideal).toFixed(3) };
+    if (S.candidate == null) return { A, B: null };
+    const B = once(S.candidate, { start: start0, candidate: S.candidate, evidence: S.evidence });
+    return { A, B };
   } finally {
     Math.random = realRandom; G.sim = false; G.simKeep = false; G.simRec = false; G.last = performance.now();
     [G.rawInput, G.inScale, camera.aspect] = keepEnv; camera.updateProjectionMatrix();
@@ -3478,7 +2918,7 @@ function boot() {
     simulate, state: () => ({ phase: G.phase, prev: G.prev, locked: G.locked, rawInput: G.rawInput, inScale: G.inScale, arena: arena && arena.id, meshes: arena ? arena.group.children.length : 0, S,
       q: { mode: Q.mode, lv: Q.lv, want: Q.want, hz: Q.hz, gpu: Q.gpu, soft: Q.soft, lost: Q.lost, frozen: Q.frozen, pr: renderer.getPixelRatio(), shadow: !!(arena && arena.sun && arena.sun.castShadow) },
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
-    games: GAMES, selectGame, toMenu, TUNE, tuneStep, newCtl, analyzeRound, robustBias, confirmNote, recommendation, crossStart, crossFar, judged, passed, lowHit, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
+    games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
     G, Q, QL, setQuality, resize, pauseRun, addMouse, fire, tick, env: envParts, REC, recStore, recExport, recSave, recSub,
     startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
   };

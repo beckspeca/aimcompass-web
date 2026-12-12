@@ -35,7 +35,7 @@
 <section id="menu">
   <div class="panel">
     <h1>감도 찾기 <em>3D</em></h1>
-    <p class="lead">8라운드 동안 첫 조준이 표적을 얼마나 지나치거나 못 미치는지 측정합니다. 방향별 기록을 보고, 시작 감도와 추천 후보가 다르면 같은 표적으로 두 값을 비교해 보세요.</p>
+    <p class="lead">8라운드 동안 첫 조준이 표적을 얼마나 지나치거나 못 미치는지 측정합니다. 같은 쏠림이 반복되면 시작 감도와 후보를 가리고 비교합니다. 후보가 두 번 모두 앞서야 변경을 권합니다.</p>
 
     <h2><span>1</span>게임 선택</h2>
     <div id="games" class="games" role="group" aria-label="게임 선택"></div>
@@ -100,12 +100,12 @@
           <option value="1.25">빠름 (속도 125% · 2.4초)</option>
         </select>
       </label>
-      <label>감도 탐색 · 보정 정밀도
+      <label>비교 후보의 변경 폭
         <select id="cfgTune">
-          <option value="1" selected>초정밀 다단계 미세 보정 (100% · 기본)</option>
-          <option value="0.65">초미세 다듬기 (65% · 현재 감도 주변 0.1~2% 보정)</option>
-          <option value="0.85">안정적 미세 보정 (85%)</option>
-          <option value="1.2">넓은 범위 빠른 탐색 (120%)</option>
+          <option value="1" selected>표준 (100% · 최대 5%)</option>
+          <option value="0.65">더 작은 폭 (65% 가중치)</option>
+          <option value="0.85">작은 폭 (85% 가중치)</option>
+          <option value="1.2">큰 폭 (120% 가중치 · 최대 5%)</option>
           <option value="0">감도 고정 (에임 측정만)</option>
         </select>
       </label>
@@ -160,7 +160,7 @@
     <p id="envInfo" class="env"></p>
 
     <ul class="notes">
-      <li>감도를 잘 모르면 기본값 그대로 시작해도 됩니다. 1~7라운드가 끝날 때마다 필요하면 감도가 바뀌고, 8라운드는 확인만 합니다.</li>
+      <li>감도를 잘 모르면 기본값 그대로 시작해도 됩니다. 8라운드 동안 같은 감도를 씁니다. 비교할 후보가 생겨도 블라인드 비교가 끝나기까지 시작 감도를 유지하세요.</li>
       <li>트래킹 연습에서는 입력한 감도로 이동 표적을 따라갑니다. 느림·보통·빠름 세 구간에서 표적 위에 머문 시간을 확인하세요.</li>
       <li>평소 게임할 때처럼 편한 자세로, 표적을 보자마자 한 번에 조준해서 쏘세요.</li>
       <li>게임할 때 쓰는 모니터와 마우스로, PC의 크롬이나 엣지에서 전체 화면으로 하세요. 전체 3~4분 걸립니다.</li>
@@ -203,8 +203,8 @@
 </section>
 
 <script src="js/vendor/three.min.js"></script>
-<script src="js/benchmark.js?v=faa5db1286"></script>
+<script src="js/benchmark.js?v=574ba07fe3"></script>
 <script src="js/tracking.js?v=70a2cd8ef5"></script>
-<script src="js/app.js?v=29495e2012"></script>
+<script src="js/app.js?v=26964cfdb0"></script>
 </body>
 </html>

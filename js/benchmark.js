@@ -29,6 +29,88 @@ function createAimBenchmark(lowBias, highBias) {
     });
   }
 
+
+  // Score the completed baseline once. Within a round, repeated targets are
+  // correlated, so the interval uses round means as its observations.
+  function assessBaseline(rounds) {
+    const byRound = [];
+    let totalTargets = 0, totalHits = 0;
+    for (const r of rounds) {
+      if (r.round === 0) continue;
+      const stationary = r.trials.filter(t => !t.moving);
+      const clean = stationary.filter(t => !t.jam);
+      const hits = clean.filter(t => t.hit).length;
+      totalTargets += stationary.length;
+      totalHits += hits;
+      if (!(r.fps >= 45) || hits < 6 || hits < 0.7 * stationary.length || clean.length <= 0.75 * stationary.length) continue;
+      const valid = clean.filter(t => t.primary && t.primary.D >= Math.max(2, 2.5 * t.rad)
+        && Number.isFinite(t.primary.err) && Number.isInteger(t.direction) && t.direction >= 0 && t.direction < 8);
+      if (valid.length < 6) continue;
+      const errors = valid.map(t => Math.max(-0.45, Math.min(0.45, t.primary.err / t.primary.D)));
+      byRound.push({ round: r.round, hits, mean: errors.reduce((a, b) => a + b, 0) / errors.length,
+        samples: valid.map((t, i) => ({ dir: t.direction, error: errors[i] })) });
+    }
+    const n = byRound.length, hits = byRound.reduce((s, r) => s + r.hits, 0);
+    const groups = directions.map(() => []);
+    for (const [r, entry] of byRound.entries()) {
+      for (const s of entry.samples) groups[s.dir].push({ r, error: s.error });
+    }
+    const covered = groups.filter(g => g.length >= 3 && new Set(g.map(s => s.r)).size >= 2);
+    const evidence = { rounds: n, hits, directions: covered.length, supporting: 0, totalTargets, totalHits, conflict: false, interval: null, sign: 0 };
+    const result = (status, reason, sign = 0) => ({ ...evidence, status, reason, sign });
+    if (n < 2 || hits < 16 || covered.length < 4) return result('데이터 부족',
+      `유효 라운드 ${n}회, 정지 표적 적중 ${hits}개, 반복 측정한 방향 ${covered.length}개입니다. 최소 2라운드, 16개 적중, 4방향이 필요합니다.`);
+    if (totalHits < 0.7 * totalTargets) return result('데이터 부족', `워밍업 이후 정지 표적 ${totalTargets}개 중 ${totalHits}개를 맞혔습니다. 전체 적중률 70%가 필요합니다.`);
+    if (!byRound.some(r => r.round === 7)) return result('데이터 부족', '마지막 라운드에서 적중 수, 유효 움직임 또는 화면 품질 기준을 채우지 못했습니다.');
+    const mean = byRound.reduce((sum, r) => sum + r.mean, 0) / n;
+    const se = Math.sqrt(byRound.reduce((sum, r) => sum + (r.mean - mean) ** 2, 0) / (n * (n - 1)));
+    // Two-sided 95% Student t critical values, df 1..6 (seven post-warmup rounds at most).
+    const critical = [0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447][n - 1];
+    const half = critical * Math.max(se, 0.012 / Math.sqrt(n));
+    evidence.interval = [mean - half, mean + half];
+    evidence.mean = mean;
+    const upper = highBias + 0.02, lower = lowBias - 0.02;
+    const side = x => x > upper ? 1 : x < lower ? -1 : 0;
+    const sign = side(mean);
+    const countSide = (g, sideWanted) => g.filter(s => side(s.error) === sideWanted);
+    const agrees = (g, sideWanted) => {
+      const votes = countSide(g, sideWanted);
+      return votes.length >= Math.max(3, Math.ceil(0.75 * g.length)) && new Set(votes.map(v => v.r)).size >= 2;
+    };
+    evidence.supporting = sign ? covered.filter(g => agrees(g, sign)).length : 0;
+    const strong = wanted => byRound.some(r => side(r.mean) === wanted) || groups.some(g =>
+      countSide(g, wanted).length >= Math.max(3, Math.ceil(0.75 * g.length)));
+    evidence.conflict = strong(1) && strong(-1);
+    if (evidence.conflict) return result('유지', '반대쪽으로 쏠린 라운드나 표적 방향이 있어 전체 감도를 유지합니다.');
+    if (!sign || side(mean - half) !== sign || side(mean + half) !== sign)
+      return result('유지', '라운드 평균 오차의 95% 추정 구간이 허용 범위(−9%~+4%)와 겹칩니다.');
+    if (evidence.supporting < 4 || byRound.filter(r => side(r.mean) === sign).length < 2)
+      return result('유지', `같은 쪽으로 반복해서 치우친 방향이 ${evidence.supporting}개입니다. 4방향과 2라운드에서 일치해야 합니다.`);
+    return result('유지', '여러 방향에서 같은 쏠림이 반복됐습니다. 변경 여부는 블라인드 비교에서 확인합니다.', sign);
+  }
+
+  function candidateValue(start, evidence, strength, step, decimals, limits) {
+    if (!strength || !evidence.sign) return null;
+    const delta = Math.min(0.05, Math.abs(evidence.mean) * 0.5 * strength);
+    const lo = Math.ceil(Math.max(start * 0.95, limits[0]) / step - 1e-10);
+    const hi = Math.floor(Math.min(start * 1.05, limits[1]) / step + 1e-10);
+    if (lo > hi) return null;
+    const ticks = Math.round(start * (1 - evidence.sign * delta) / step);
+    const value = +(Math.max(lo, Math.min(hi, ticks)) * step).toFixed(decimals);
+    return (start - value) * evidence.sign > step * 1e-8 ? value : null;
+  }
+
+  function decide(evidence, start, candidate, comparison) {
+    const hold = { status: evidence.status, value: start, reason: evidence.reason };
+    if (candidate == null || !evidence.sign) return hold;
+    if (comparison == null) return { ...hold, reason: '비교 후보가 생겼습니다. 블라인드 비교에서 두 번 앞서기까지 시작 감도를 유지하세요.' };
+    if (comparison === 1) return { status: '변경 권장', value: candidate, reason: '순서를 뒤집은 두 비교에서 후보가 모두 앞섰습니다.' };
+    if (comparison === 0) return { ...hold, reason: '순서를 뒤집은 두 비교에서 시작 감도가 모두 앞섰습니다.' };
+    if (comparison === '자료 부족' || comparison === '화면 지연') return { status: '데이터 부족', value: start,
+      reason: comparison === '화면 지연' ? '블라인드 비교 중 화면 지연이 발생했습니다.' : '블라인드 비교의 각 구간에서 8개 중 6개 이상 맞혀야 합니다.' };
+    return { ...hold, reason: '후보가 두 비교에서 모두 앞서지 못했습니다. 시작 감도를 유지하세요.' };
+  }
+
   // Each pair uses the same eight target geometries for both settings. The
   // second pair swaps near/far assignments and reverses the setting order.
   function comparisonPlan(values, distance, size, timeout, random = Math.random) {
@@ -55,16 +137,16 @@ function createAimBenchmark(lowBias, highBias) {
   }
 
   function compareBlocks(blocks) {
-    if (blocks.length !== 4 || blocks.some(b => b.n !== 8 || b.hits < 4)) return '자료 부족';
+    if (blocks.length !== 4 || blocks.some(b => b.n !== 8 || b.hits < 6)) return '자료 부족';
     function winner(a, b) {
       // Both metrics must be at least as good. A difference of one first hit
       // or 5% of completion time is the minimum practical difference per pair.
-      const leads = (x, y) => x.first >= y.first && x.ms <= y.ms
+      const leads = (x, y) => x.hits >= y.hits && x.first >= y.first && x.ms <= y.ms
         && (x.first > y.first || x.ms <= y.ms * 0.95);
       return leads(a, b) ? a.slot : leads(b, a) ? b.slot : null;
     }
     const first = winner(blocks[0], blocks[1]), second = winner(blocks[2], blocks[3]);
     return first != null && first === second ? first : '우열 보류';
   }
-  return { sector, directionProfile, comparisonPlan, scoreBlock, compareBlocks };
+  return { sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks };
 }

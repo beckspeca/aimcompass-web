@@ -72,3 +72,78 @@ test('반복 우세, 속도와 정확도 엇갈림, 동률, 저적중, 순서 �
   assert.equal(compareBlocks([a, b, block(1, 3, 600, 3), a]), '자료 부족');
   assert.equal(compareBlocks([]), '자료 부족');
 });
+
+const { assessBaseline, candidateValue, decide } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+const trial = (direction, error, hit = true) => ({ direction, hit, rad: 1, primary: { D: 10, err: 10 * error } });
+function round(round, error, n = 16) {
+  return { round, fps: 100, trials: Array.from({ length: n }, (_, i) => trial(i % 8, error)) };
+}
+const baseline = (error, n = 16) => [1, 2, 7].map(r => round(r, error, n));
+const candidate = (e, strength = 1, start = 0.6) => candidateValue(start, e, strength, 0.001, 3, [0.1, 20]);
+const block = (slot, ms, first = 7, hits = 8) => ({ slot, n: 8, ms, first, hits });
+
+test('지나침과 못 미침에서 각각 반대쪽 후보를 만들고 후보의 두 번 우세 후에만 권장한다', () => {
+  for (const [error, value] of [[0.18, 0.57], [-0.18, 0.63]]) {
+    const evidence = assessBaseline(baseline(error)), proposed = candidate(evidence, 1.2);
+    assert.equal(evidence.supporting, 8);
+    assert.equal(proposed, value);
+    const verdict = blocks => decide(evidence, 0.6, proposed, blocks && compareBlocks(blocks));
+    const a = block(0, 600), b = block(1, 500);
+    assert.equal(verdict(null).value, 0.6);
+    assert.equal(verdict([a,b,b,a]).status, '변경 권장');
+    assert.equal(verdict([a,b,b,a]).value, value);
+    assert.equal(verdict([b,a,a,b]).value, value);
+    assert.equal(verdict([a,b,block(1,700),a]).status, '유지');
+    assert.equal(verdict([a,b,block(1,400,5,5),a]).status, '데이터 부족');
+    assert.equal(verdict([a,block(1,550,7,7),block(1,550,7,7),a]).status, '유지');
+    assert.equal(decide(evidence, 0.6, proposed, '화면 지연').status, '데이터 부족');
+  }
+});
+
+test('허용 범위, 0을 포함하는 구간, 라운드 간 반전, 한 방향만 다른 경우에는 유지한다', () => {
+  for (const rounds of [baseline(0), baseline(0.041), [round(1, 0), round(7, 0.16)], [round(1, 0.35), round(2, -0.11), round(7, 0.2)]]) {
+    const e = assessBaseline(rounds);
+    assert.equal(e.status, '유지');
+    assert.equal(candidate(e), null);
+  }
+  const noisy = assessBaseline([round(1, 0), round(7, 0.16)]);
+  assert.ok(noisy.interval[0] < 0 && noisy.interval[1] > 0);
+  const opposite = baseline(0.22).map(r => ({ ...r, trials: r.trials.map(t => t.direction === 4 ? trial(4,-0.2) : t) }));
+  assert.equal(assessBaseline(opposite).conflict, true);
+  assert.equal(candidate(assessBaseline(opposite)), null);
+});
+
+test('전체 적중률, 마지막 라운드, 표본·방향 하한을 확인하고 워밍업·이동·지연을 제외한다', () => {
+  const input = baseline(0.2);
+  const onlyTwoHits = r => ({ ...r, trials: r.trials.map((t,i) => ({ ...t, hit: i < 2 })) });
+  const noPrimary = r => ({ ...r, trials: r.trials.map(t => ({ ...t, primary: null })) });
+  for (const rows of [
+    input.map(onlyTwoHits), input.map(noPrimary), [round(7,0.2)], [round(1,0.2,7), round(7,0.2,7)],
+    input.map(r => ({ ...r, trials: r.trials.map(t => ({ ...t, direction:t.direction % 3 })) })),
+    input.map(r => ({ ...r, trials: r.trials.map(t => ({ ...t, moving:true })) })),
+    input.map(r => ({ ...r, trials: r.trials.map((t,i) => ({ ...t, jam:i < 4 })) })),
+    [ ...input.slice(0,2), { ...input[2], fps:44 } ],
+    [ ...input, ...[3,4,5,6].map(n => onlyTwoHits(round(n,0.2))) ],
+    [round(0,0.2),round(7,0.2)]
+  ]) assert.equal(assessBaseline(rows).status, '데이터 부족');
+});
+
+test('방향별 표본이 서로 다른 라운드에 걸쳐 반복돼야 하고 4방향·75% 경계는 포함한다', () => {
+  const make = r => ({ round:r, fps:120, trials: Array.from({length:8}, (_,i) => trial(i % 4, (r === 1 ? i < 2 : i >= 2 && i < 4) ? 0 : 0.25)) });
+  const e = assessBaseline([make(1), make(7)]);
+  assert.equal(e.sign, 1);
+  assert.equal(e.supporting, 4);
+  const single = [round(1,0.2),round(7,0.2)].map((r,i) => ({ ...r, trials:r.trials.map(t => ({ ...t, direction: (t.direction % 4) + i*4 })) }));
+  assert.equal(assessBaseline(single).status, '데이터 부족');
+});
+
+test('사용 강도·게임 단위·측정 한계까지 적용한 실제 후보는 시작 감도의 ±5% 이내다', () => {
+  for (const start of [0.101,0.111,0.6,0.617,1.001,19.999]) {
+    for (const err of [-0.3,0.3]) {
+      const e = assessBaseline(baseline(err)), got = candidate(e,2,start);
+      if (got != null) assert.ok(got >= start * .95 - 1e-12 && got <= start * 1.05 + 1e-12);
+      assert.equal(candidate(e,0,start),null);
+    }
+  }
+  assert.equal(candidateValue(1,assessBaseline(baseline(0.2)),1,1,0,[1,10]),null);
+});
