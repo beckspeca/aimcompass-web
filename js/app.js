@@ -228,7 +228,7 @@ function roundsFor(style, cfg = DEFAULT_CFG) {
   const mov = scSpec({ rad: T ? 1.3 : 1.6, dist: [10, 28], dir: 'horiz', move: T ? [8, 16] : [14, 26] });
   const micro = scSpec({ rad: T ? 0.5 : 0.6, dist: [2.5, 8], dir: 'any' });
   const warm = scSpec({ rad: T ? 2.0 : 2.2, dist: [12, 30], dir: T ? 'horiz' : 'any' });
-  const scN = n => cn === 1 ? n : Math.max(6, Math.round(n * cn));
+  const scN = n => Math.max(6, Math.round(n * cn)) + 3;
   const tmo = base => sp === 1 ? base : Math.round(base / sp);
   return [
     { name: '워밍업', desc: '큰 표적입니다. 편하게 맞혀 보세요.', n: scN(10), ...warm, timeout: tmo(4000) },
@@ -734,7 +734,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.9';
+const APP_REV = '6.10';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1609,7 +1609,7 @@ function finish(now) {
 
 function comparisonCard() {
   el.card.innerHTML = `<p class="eyebrow">감도 비교 · ${S.round + 1} / 4</p>
-    <h3>8방향 표적을 맞혀 주세요</h3>
+    <h3>8방향 표적 ${S.rounds[S.round].n}개를 맞혀 주세요</h3>
     <p class="stat">매번 조준점은 가운데에서 시작합니다. 평소 속도로 정확하게 맞히세요. 사용한 감도는 네 구간이 끝나면 공개됩니다.</p>
     <p class="go">마우스 왼쪽 단추를 누르면 시작합니다</p>`;
   el.card.hidden = false;
@@ -1658,7 +1658,7 @@ function endComparisonBlock(now) {
       const bySlot = [0, 1].map(slot => c.blocks.filter(b => b.slot === slot));
       const first = bySlot.map(group => group[0].first + group[1].first);
       const ms = bySlot.map(group => (group[0].ms + group[1].ms) / 2);
-      reason += ` 이번 측정에서 첫 클릭 명중 수는 16개 중 ${Math.abs(first[0] - first[1])}개, 표적당 평균 시간은 ${Math.round(Math.abs(ms[0] - ms[1]))} ms 차이 났습니다.`;
+      reason += ` 이번 측정에서 첫 클릭 명중 수는 ${2 * benchmark.blindRules.targets}개 중 ${Math.abs(first[0] - first[1])}개, 표적당 평균 시간은 ${Math.round(Math.abs(ms[0] - ms[1]))} ms 차이 났습니다.`;
     }
     recFinish({ blind, rec: null, set: c.values[0], confirmed: false });
   } else {
@@ -1668,13 +1668,13 @@ function endComparisonBlock(now) {
     reason = verdict.reason;
   }
   const label = w => Number.isInteger(w) ? c.labels[w] + ' 우세' : w;
-  const pairedText = blind.pairs.map((p, i) => `${i + 1}차 · ${c.labels[0]} ${p.wins[0]}개, ${c.labels[1]} ${p.wins[1]}개, 우열 보류 ${8 - p.wins[0] - p.wins[1]}개`).join('<br>');
+  const pairedText = blind.pairs.map((p, i) => `${i + 1}차 · ${c.labels[0]} ${p.wins[0]}개, ${c.labels[1]} ${p.wins[1]}개, 우열 보류 ${benchmark.blindRules.targets - p.wins[0] - p.wins[1]}개`).join('<br>');
   const rows = c.blocks.map((b, i) => `<tr><td>${i + 1}</td><td>${c.labels[b.slot]} · ${fmtSens(S.game, c.values[b.slot])}</td><td>${b.first} / ${b.n}</td><td>${b.hits} / ${b.n}</td><td>${Math.round(b.ms)} ms</td></tr>`).join('');
   el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${S.game.name} · ${S.dpi} DPI · 같은 과제 감도 비교</p><h2>${title}</h2></div></div>
-    <p>${reason}</p><h3 class="sec">같은 표적 16쌍 비교</h3>
-    <p>${pairedText ? pairedText + '<br>' : ''}6.8 판정 · ${label(blind.legacy)}<br>6.9 판정 · ${label(blind.winner)}</p>
+    <p>${reason}</p><h3 class="sec">같은 표적 ${2 * benchmark.blindRules.targets}쌍 비교</h3>
+    <p>${pairedText ? pairedText + '<br>' : ''}구간 성적만 본 결과 · ${label(blind.legacy)}<br>표적별 우세를 포함한 판정 · ${label(blind.winner)}</p>
     <div class="tbl"><table><thead><tr><th>구간</th><th>감도</th><th>첫 클릭 명중</th><th>최종 명중</th><th>평균 소요 시간</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="fine">놓친 표적은 제한 시간을 사용합니다. 같은 표적에서 첫 클릭·최종 명중이 같고 시간이 2% 이상 짧거나, 시간이 늘지 않고 명중이 좋아지면 우세 1개로 셉니다. 다른 명중 지표도 같거나 좋아야 합니다. 기존 두 구간 쌍의 우세 조건에 더해 각각 5개 이상, 합계 11개 이상 앞서야 합니다. 각 구간의 최소 적중 수는 6/8입니다.</p>
+    <p class="fine">놓친 표적은 제한 시간을 사용합니다. 같은 표적에서 첫 클릭·최종 명중이 같고 시간이 2% 이상 짧거나, 시간이 늘지 않고 명중이 좋아지면 우세 1개로 셉니다. 다른 명중 지표도 같거나 좋아야 합니다. 기존 두 구간 쌍의 우세 조건에 더해 각각 ${benchmark.blindRules.winsPerPair}개 이상, 합계 ${benchmark.blindRules.totalWins}개 이상 앞서야 합니다. 각 구간에서 ${benchmark.blindRules.targets}개 중 ${benchmark.blindRules.minHits}개 이상 맞혀야 합니다.</p>
     <div class="actions"><button id="btnComparisonBack" class="primary" type="button">${c.control ? '처음으로' : '8라운드 결과로 돌아가기'}</button>
     ${(c.control ? S.rec : c.parent.rec) ? '<button id="btnComparisonSave" class="ghost" type="button">표적별 기록 저장</button><span role="status" id="comparisonSaveMsg"></span>' : ''}</div>`;
   $('btnComparisonSave')?.addEventListener('click', () => recSaveWhenReady($('comparisonSaveMsg'), '기록을 저장하지 못했습니다.'));
@@ -2199,7 +2199,7 @@ function showResult() {
   const start = X?.start ?? S.startSens;
   const my = (saved.games || {})[g.id] || {};
   const aimSummary = summarizeAimRun(H);
-  const conditions = JSON.stringify([S.fov, cfg.size, cfg.dist, cfg.count, cfg.style, cfg.speed, cfg.tune, G.rawInput, inK()]);
+  const conditions = JSON.stringify([S.fov, cfg.size, cfg.dist, cfg.count, cfg.style, cfg.speed, cfg.tune, G.rawInput, inK(), S.rounds.map(r => r.n)]);
   const runs = [...(my.runs || []), {
     rev: REC.rev, firstBasis: REC.firstBasis,
     sens: S.sens, dpi, yaw: g.yaw, at: Date.now(), note: H.at(-1).note, cross: !!X, conditions,
@@ -2240,7 +2240,7 @@ function showResult() {
       <div><small>DPI × 감도</small><b id="decisionEdpi"></b></div><div><small>시작 감도 대비</small><b id="decisionChange"></b></div></div></div>
     <h3 class="sec">판정 근거</h3><p>${evidenceLine}</p>
     <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
-    <button class="primary" type="button" id="btnCompare">두 감도를 블라인드 비교 · 32개 표적</button>
+    <button class="primary" type="button" id="btnCompare">두 감도를 블라인드 비교 · ${4 * benchmark.blindRules.targets}개 표적</button>
     <button class="ghost" type="button" id="btnCross">후보 감도로 8라운드 교차 확인</button>
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
     <h3 class="sec">8방향 첫 조준 기록</h3>

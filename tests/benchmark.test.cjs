@@ -45,7 +45,7 @@ test('두 후보의 과제 구성은 같고 두 번째 쌍의 감도 순서는 �
     assert.deepEqual(geometry(plan[2]), geometry(plan[3]));
     assert.notDeepEqual(geometry(plan[0]), geometry(plan[2]));
     for (const b of plan) {
-      assert.equal(b.n, 8);
+      assert.equal(b.n, 11);
       assert.equal(new Set(b.targets.map(t => sector(t.yaw * Math.cos(Math.PI / 15), t.pitch - 12))).size, 8);
     }
   }
@@ -61,7 +61,7 @@ test('클릭하지 않은 표적을 명중률 분모와 평균 소요 시간에 
 });
 
 test('반복 우세, 속도와 정확도 엇갈림, 동률, 저적중, 순서 효과를 구분한다', () => {
-  const block = (slot, first, ms, hits = 8) => ({ slot, n: 8, hits, first, ms });
+  const block = (slot, first, ms, hits = 11) => ({ slot, n: 11, hits, first, ms });
   const a = block(0, 6, 700), b = block(1, 6, 760);
   assert.equal(compareBlocks([a, b, b, a]), 0);
   assert.equal(compareBlocks([b, a, a, b]), 0);
@@ -80,7 +80,7 @@ function round(round, error, n = 16) {
 }
 const baseline = (error, n = 16) => [1, 2, 7].map(r => round(r, error, n));
 const candidate = (e, strength = 1, start = 0.6) => candidateValue(start, e, strength, 0.001, 3, [0.1, 20]);
-const block = (slot, ms, first = 7, hits = 8) => ({ slot, n: 8, ms, first, hits });
+const block = (slot, ms, first = 9, hits = 11) => ({ slot, n: 11, ms, first, hits });
 
 test('지나침과 못 미침에서 각각 반대쪽 후보를 만들고 후보의 두 번 우세 후에만 권장한다', () => {
   for (const [error, value] of [[0.18, 0.57], [-0.18, 0.63]]) {
@@ -95,7 +95,7 @@ test('지나침과 못 미침에서 각각 반대쪽 후보를 만들고 후보�
     assert.equal(verdict([b,a,a,b]).value, value);
     assert.equal(verdict([a,b,block(1,700),a]).status, '유지');
     assert.equal(verdict([a,b,block(1,400,5,5),a]).status, '데이터 부족');
-    assert.equal(verdict([a,block(1,550,7,7),block(1,550,7,7),a]).status, '유지');
+    assert.equal(verdict([a,block(1,550,8,9),block(1,550,8,9),a]).status, '유지');
     assert.equal(decide(evidence, 0.6, proposed, '화면 지연').status, '데이터 부족');
   }
 });
@@ -129,7 +129,7 @@ test('전체 적중률, 마지막 라운드, 표본·방향 하한을 확인하�
 });
 
 test('방향별 표본이 서로 다른 라운드에 걸쳐 반복돼야 하고 4방향·75% 경계는 포함한다', () => {
-  const make = r => ({ round:r, fps:120, trials: Array.from({length:8}, (_,i) => trial(i % 4, (r === 1 ? i < 2 : i >= 2 && i < 4) ? 0 : 0.25)) });
+  const make = r => ({ round:r, fps:120, trials: Array.from({length:8}, (_,i) => trial(i % 4, (r === 1 ? i < 2 : i >= 2 && i < 4) ? 0 : 0.25)).concat(trial(4, 0.25), trial(5, 0.25)) });
   const e = assessBaseline([make(1), make(7)]);
   assert.equal(e.sign, 1);
   assert.equal(e.supporting, 4);
@@ -146,4 +146,17 @@ test('사용 강도·게임 단위·측정 한계까지 적용한 실제 후보�
     }
   }
   assert.equal(candidateValue(1,assessBaseline(baseline(0.2)),1,1,0,[1,10]),null);
+});
+
+test('정지 표적 적중 20개와 라운드당 유효 움직임 7개의 경계를 확인한다', () => {
+  const enough = [round(1, 0.25, 10), round(7, 0.25, 10)];
+  for (const r of enough) r.trials.forEach((t, i) => { t.direction = i % 4; });
+  assert.equal(assessBaseline(enough).sign, 1);
+  enough[0].trials[0].hit = false;
+  assert.equal(assessBaseline(enough).status, '데이터 부족');
+  const last = round(7, 0.25, 8);
+  last.trials[0].primary = null;
+  assert.equal(assessBaseline([round(1, 0.25), last]).sign, 1);
+  last.trials[1].primary = null;
+  assert.equal(assessBaseline([round(1, 0.25), last]).status, '데이터 부족');
 });

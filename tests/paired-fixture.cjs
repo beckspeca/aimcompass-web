@@ -12,15 +12,15 @@ function randomFrom(seed) {
   };
 }
 
-function makeBlocks(random, observation) {
-  const plan = benchmark.comparisonPlan([0.6, 0.57], 12, 1, 3000, random);
+function makeBlocks(random, observation, model = benchmark) {
+  const plan = model.comparisonPlan([0.6, 0.57], 12, 1, 3000, random);
   return plan.map((block, index) => {
     const trials = block.targets.map(target => {
       const { first = true, hit = true, time = 600 } = observation(block.slot, target, Math.floor(index / 2));
-      return { targetId: target.id, yaw: target.yaw, pitch: target.pitch, rad: target.rad,
+      return { targetId: target.id, direction: target.direction, yaw: target.yaw, pitch: target.pitch, rad: target.rad,
         hit, time, click: { d: first ? 0 : target.rad * 2 } };
     });
-    return benchmark.scoreBlock(block, trials);
+    return model.scoreBlock(block, trials);
   });
 }
 
