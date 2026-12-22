@@ -1,8 +1,6 @@
-'use strict';
-
 // 위아래 감도 비교: 지금 감도와 그 10% 아래·위를 가리고 번갈아 쓴 기록을 여러 번 모아 판정한다.
 // 첫 움직임의 쏠림은 손이 감도에 적응하면 사라지므로, 여기서는 쏠림이 아니라 같은 표적을 맞히는 데 걸린 시간을 본다.
-function createSensitivityLadder({ buildTargets, blindRules }) {
+export function createSensitivityLadder({ buildTargets, blindRules }) {
   const rules = Object.freeze({ step: 0.10, minSessions: 3, maxSessions: 8, minGain: 0.03, critical: 2.5, firstLoss: 0.06, clamp: 0.7 });
 
   // [지금, 아래, 위]. 게임이 받지 못하거나 잴 수 없는 값은 allowed 가 걸러 null 로 남긴다.

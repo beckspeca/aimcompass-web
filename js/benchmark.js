@@ -1,7 +1,5 @@
-'use strict';
-
 // Positive yaw points right, positive pitch points up.
-function createAimBenchmark(lowBias, highBias) {
+export function createAimBenchmark(lowBias, highBias) {
   const directions = ['오른쪽', '오른쪽 위', '위', '왼쪽 위', '왼쪽', '왼쪽 아래', '아래', '오른쪽 아래'];
   const blindRules = Object.freeze({ targets: 11, minHits: 9, winsPerPair: 7, totalWins: 15 });
   // 판정에 쓰는 허용 범위. 화면 문구와 라운드 메모도 이 값을 쓴다.

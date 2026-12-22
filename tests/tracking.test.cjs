@@ -1,11 +1,10 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const { createTrackingModel } = require('../js/tracking.js');
 
 const RAD = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap180 = d => ((d + 180) % 360 + 360) % 360 - 180;
 const angDist = (y1, p1, y2, p2) => Math.hypot(wrap180(y1 - y2) * Math.cos((p1 + p2) / 2 * RAD), p1 - p2);
-const source = fs.readFileSync(path.join(__dirname, '../js/tracking.js'), 'utf8');
-const T = vm.runInNewContext(source + '\ncreateTrackingModel')({ clamp, wrap180, angDist, RAD });
+const T = createTrackingModel({ clamp, wrap180, angDist, RAD });
 
 // aim(c, t): 시각 t(ms)의 조준 방향. 4 ms 간격으로 보통 추적을 끝까지 돌린다.
 function play(aim) {

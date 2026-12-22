@@ -1,12 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { createAimBenchmark } = require('../js/benchmark.js');
 
-const source = readFileSync(path.join(__dirname, '../js/benchmark.js'), 'utf8');
 const { sector, directionProfile, comparisonPlan, scoreBlock, compareBlocks } =
-  vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+  createAimBenchmark(-0.07, 0.02);
 
 test('각 방향의 화면 좌표를 같은 구간에 분류한다', () => {
   for (let i = 0; i < 8; i++) {
@@ -73,7 +70,7 @@ test('반복 우세, 속도와 정확도 엇갈림, 동률, 저적중, 순서 �
   assert.equal(compareBlocks([]), '자료 부족');
 });
 
-const { assessBaseline, candidateValue, decide } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+const { assessBaseline, candidateValue, decide } = createAimBenchmark(-0.07, 0.02);
 const trial = (direction, error, hit = true) => ({ direction, hit, rad: 1, primary: { D: 10, err: 10 * error } });
 function round(round, error, n = 16) {
   return { round, fps: 100, trials: Array.from({ length: n }, (_, i) => trial(i % 8, error)) };
@@ -170,7 +167,7 @@ test('정지 표적 적중 20개와 라운드당 유효 움직임 7개의 경계
 });
 
 test('후보가 20~80 cm 구간을 벗어나거나 더 멀어지면 비교하지 않는다', () => {
-  const { withinStudyRange, rangeNote, studyRange } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+  const { withinStudyRange, rangeNote, studyRange } = createAimBenchmark(-0.07, 0.02);
   assert.deepEqual([studyRange.min, studyRange.max], [20, 80]);
   assert.deepEqual([rangeNote(19.9), rangeNote(20), rangeNote(80), rangeNote(80.1)], ['fast', 'inside', 'inside', 'slow']);
   assert.equal(withinStudyRange(40, 44), true);    // 구간 안에서 이동

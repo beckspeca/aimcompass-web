@@ -1,6 +1,7 @@
 {
   "name": "aimcompass-web",
   "private": true,
+  "type": "module",
   "license": "MIT",
   "description": "AimCompass 웹판 · 3D 연습장에서 마우스 감도를 측정하는 정적 웹페이지",
   "scripts": {
