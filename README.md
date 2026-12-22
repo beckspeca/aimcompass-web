@@ -102,3 +102,7 @@
 GitHub Actions가 `main` 푸시와 PR마다 위 두 검사를 실행합니다. 자동 점검용 내부 접근(`window.__aimfit`)은 주소에 `?debug`를 붙였을 때만 열립니다.
 
 가상 기록 비교는 6.9 커밋을 포함한 Git 체크아웃에서 `node tests/compare-simulation.cjs`로 재현합니다.
+
+## 라이선스
+
+이 저장소의 코드는 [MIT 라이선스](LICENSE)로 배포합니다. 함께 들어 있는 외부 파일은 각자의 라이선스를 따릅니다: three.js는 [MIT](js/vendor/three.LICENSE.txt), Barlow 글꼴은 [SIL Open Font License 1.1](css/fonts/barlow-OFL.txt)입니다.
