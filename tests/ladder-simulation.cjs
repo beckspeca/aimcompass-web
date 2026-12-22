@@ -17,6 +17,12 @@ function session(gain, noise, drift) {
   return ladder.summarize(blocks);
 }
 
+// 기록 추이 화면이 개인별로 보여 주는 확률(ladder.spread 와 ladder.power)이 이 모의실험과 맞는지도 함께 적는다
+const estimate = (noise, drift, gain) => {
+  const list = Array.from({ length: 100 }, () => session(0, noise, drift).arms);
+  return ladder.power(ladder.spread([], [1, 2].map(slot => list.map(a => a[slot]).filter(Boolean))), gain, random, runs);
+};
+
 for (const [noise, drift] of [[0.15, 0], [0.25, 0.03], [0.35, 0.05]]) for (const gain of [0, 0.05, 0.08, 0.12]) {
   const up = Array(maxSessions + 1).fill(0);
   let down = 0;
@@ -29,6 +35,6 @@ for (const [noise, drift] of [[0.15, 0], [0.25, 0.03], [0.35, 0.05]]) for (const
       if (got.state === 'keep') break;
     }
   }
-  const pct = n => +(100 * n / runs).toFixed(2);
-  console.log(JSON.stringify({ noise, drift, gain, 'up@3': pct(up[3]), 'up@5': pct(up[5]), 'up@8': pct(up[8]), wrongWay: pct(down) }));
+  const est = estimate(noise, drift, gain), pct = n => +(100 * n / runs).toFixed(2);
+  console.log(JSON.stringify({ noise, drift, gain, 'up@3': pct(up[3]), 'up@5': pct(up[5]), 'up@8': pct(up[8]), wrongWay: pct(down), ...(gain ? { 'est@3': pct(est[3] * runs), 'est@8': pct(est[8] * runs) } : {}) }));
 }

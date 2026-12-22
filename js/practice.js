@@ -5,6 +5,7 @@ import { analyzeRound } from './analysis.js';
 import { DEFAULT_CFG, boundsFor, normCfg, roundsFor, targetColorOf } from './rounds.js';
 import { hideTargets, setFov, setPhase, setTargetColor } from './engine.js';
 import { buildArena } from './arenas.js';
+import { KEEP } from './backup.js';
 import { sfx } from './sound.js';
 import { G, S, el, saved, setS, store } from './state.js';
 import { onInput, readCfg, readInputs, toMenu } from './menu.js';
@@ -95,7 +96,7 @@ export function finishPractice(now = performance.now()) {
   const key = practiceKey(S), all = ((saved.practice ||= {})[g.id] ||= []);
   const past = all.filter(h => Object.keys(key).every(k => h[k] === key[k]));
   const enough = n >= MIN_TARGETS;
-  if (enough && !G.sim) { saved.practice[g.id] = [...all, { at: Date.now(), ...key, sec: Math.round(p.t / 1000), n, first, ms }].slice(-60); store.save(saved); }
+  if (enough && !G.sim) { saved.practice[g.id] = [...all, { at: Date.now(), ...key, sec: Math.round(p.t / 1000), n, first, ms }].slice(-KEEP.practice); store.save(saved); }
   const avg = k => Math.round(past.reduce((s, h) => s + h[k], 0) / past.length);
   const cmp = !enough ? `표적을 ${MIN_TARGETS}개 이상 쏘면 기록에 남습니다.` : past.length ? `같은 조건의 지난 ${past.length}번 평균은 첫 클릭 명중 ${avg('first')}%, 명중 시간 ${(avg('ms') / 1000).toFixed(2)}초입니다.` : '같은 조건으로 마친 첫 연습입니다. 다음부터 지난 기록과 비교합니다.';
   el.resultSheet.innerHTML = `

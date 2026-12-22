@@ -14,6 +14,7 @@ import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
 import { summarizeAimRun, renderAimDashboard, drawChart } from './dashboard.js';
 import { bindShare } from './share.js';
+import { KEEP } from './backup.js';
 
 export function updateDecision(session) {
   const start = session.cross?.start ?? session.startSens;
@@ -89,7 +90,7 @@ export function showResult() {
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
     bias: !X && observed.interval ? +observed.mean.toFixed(4) : null,
-  }].slice(-30);
+  }].slice(-KEEP.runs);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
   const comparable = same.filter(r => r.conditions === conditions);
   S.tendency = X ? { n: 0, sign: 0 } : ladder.tendency(comparable.filter(r => r.sens === S.startSens && Number.isFinite(r.bias)).map(r => r.bias).slice(-8), [TUNE.LO, TUNE.HI]);

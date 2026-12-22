@@ -191,3 +191,40 @@ test('자유 연습을 마우스 이벤트로 쏘다가 멈추면 그때까지�
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('위아래 비교의 진행과 내 흔들림을 기록 추이에서 보고, 백업 파일로 다른 브라우저에 옮긴다', async () => {
+  const { page, problems } = await open('?debug');
+  // 가상 사용자의 기록을 이 브라우저의 기록인 것처럼 저장한다(keep). 마지막 저장은 백업 화면을 열기 전에 직접 한다
+  const text = await page.evaluate(() => {
+    const D = window.__aimcompass;
+    D.simulate({ control: true, start: 0.4, ideal: 0.4, seed: 31, noise: 0.1, keep: true });
+    const first = document.getElementById('controlNoise').innerText;
+    for (const seed of [32, 33]) D.simulate({ ladder: true, start: 0.4, ideal: 0.4, seed, noise: 0.1, keep: true });
+    const collecting = document.getElementById('ladderNoise').innerText;
+    D.toMenu(); D.showHistory();
+    return { first, collecting, sheet: document.getElementById('resultSheet').innerText };
+  });
+  assert.equal(text.first, '');
+  assert.match(text.collecting, /같은 감도에서도 약 \d+%씩 흩어졌습니다/);
+  assert.match(text.sheet, /2 \/ 3번\s*모으는 중/);
+  assert.match(text.sheet, /같은 표적 110쌍 기준/);
+  assert.match(text.sheet, /8% 빠름/);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btnBackupSave')]);
+  const file = await download.path();
+
+  const other = await (await browser.newContext()).newPage();
+  other.on('pageerror', e => problems.push('pageerror: ' + e.message));
+  await other.goto(base);
+  await other.click('#btnHistory');
+  assert.equal(await other.locator('#btnBackupSave').isDisabled(), true);
+  await other.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await other.waitForFunction(() => /백업 파일이 아닙니다/.test(document.getElementById('backupMsg').textContent));
+  await other.setInputFiles('#backupFile', file);
+  await other.waitForFunction(() => /기록 3개를 더했습니다/.test(document.getElementById('backupMsg').textContent));
+  assert.match(await other.locator('#resultSheet').innerText(), /2 \/ 3번\s*모으는 중/);
+  await other.reload();
+  await other.waitForSelector('#games button');
+  assert.match(await other.locator('#ladderMeta').innerText(), /2번 모음/);
+  assert.deepEqual(problems, []);
+  await other.context().close(); await page.close();
+});
