@@ -9,6 +9,12 @@ function createAimBenchmark(lowBias, highBias) {
   // 후보 변경 폭 상한. 평균 오차가 largeError 이상이면 wide, 그 밖에는 normal.
   const candidateCap = Object.freeze({ normal: 0.05, wide: 0.10, largeError: 0.20 });
   const capFor = mean => Math.abs(mean) >= candidateCap.largeError - 1e-9 ? candidateCap.wide : candidateCap.normal;
+  // Boudaoud·Spjut·Kim(2022): 완료 시간과 처리량이 고르게 좋았던 회전 거리 구간(cm/360°).
+  const studyRange = Object.freeze({ min: 20, max: 80 });
+  const outsideBy = cm => cm < studyRange.min ? studyRange.min / cm : cm > studyRange.max ? cm / studyRange.max : 1;
+  // 후보가 이 구간을 벗어나거나, 이미 밖에 있는 설정을 더 멀어지게 하면 false.
+  const withinStudyRange = (startCm, candidateCm) => outsideBy(candidateCm) === 1 || outsideBy(candidateCm) < outsideBy(startCm) - 1e-9;
+  const rangeNote = cm => cm < studyRange.min ? 'fast' : cm > studyRange.max ? 'slow' : 'inside';
   const sector = (x, y) => (Math.round(Math.atan2(y, x) * 4 / Math.PI) + 8) % 8;
 
   function directionProfile(trials) {
@@ -200,5 +206,5 @@ function createAimBenchmark(lowBias, highBias) {
       && pairs[0].wins[legacy] + pairs[1].wins[legacy] >= blindRules.totalWins;
     return { legacy, pairs, winner: repeated ? legacy : '우열 보류' };
   }
-  return { blindRules, band, candidateCap, capFor, sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
+  return { blindRules, studyRange, withinStudyRange, rangeNote, band, candidateCap, capFor, sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
 }

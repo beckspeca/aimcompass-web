@@ -164,6 +164,13 @@ function analyzeRound(trials) {
 const slowFrames = st => st.fps > 0 && st.fps < TUNE.FPS_MIN;
 const sensLimits = (game, dpi) => [Math.max(game.min, 360 * 2.54 / (game.yaw * dpi * TUNE.CM_MAX)), Math.min(game.max, 360 * 2.54 / (game.yaw * dpi * TUNE.CM_MIN))];
 
+// 회전 거리가 연구에서 성과가 고르게 좋았던 구간 안인지 알려 주는 문구
+function rangeText(cm) {
+  const { min, max } = benchmark.studyRange, where = benchmark.rangeNote(cm);
+  return where === 'inside' ? `연구에서 조준 성과가 고르게 좋았던 ${min}~${max} cm 구간 안입니다.`
+    : `연구에서 조준 성과가 고르게 좋았던 ${min}~${max} cm 구간보다 ${where === 'fast' ? '짧습니다(감도가 높은 편)' : '깁니다(감도가 낮은 편)'}.`;
+}
+
 function roundNote(st) {
   if (st.movingOnly) return 'moving';
   if (!st.fps || slowFrames(st)) return 'fps';
@@ -734,7 +741,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.11';
+const APP_REV = '6.12';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1275,7 +1282,8 @@ function onInput() {
   el.menuError.hidden = !v.err; el.menuError.textContent = v.err;
   el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = !!v.err;
   if (v.err) { el.derived.textContent = ''; return; }
-  el.derived.innerHTML = `지금 설정이면 한 바퀴(360°) 도는 데 마우스를 <b>${cm360(v.game, v.sens, v.dpi).toFixed(1)} cm</b> 움직입니다.`;
+  const cmNow = cm360(v.game, v.sens, v.dpi);
+  el.derived.innerHTML = `지금 설정이면 한 바퀴(360°) 도는 데 마우스를 <b>${cmNow.toFixed(1)} cm</b> 움직입니다. ${rangeText(cmNow)}`;
   setFov(v.game, v.fov);
 }
 
@@ -2047,7 +2055,7 @@ function calibDone(counts) {
     ? (soft ? '입력한 값과 차이가 큽니다. 이 브라우저는 마우스 값을 윈도우 포인터 속도나 화면 배율을 거쳐 받아서 그럴 수 있습니다. 마우스 DPI가 입력한 값이 확실하면 [이 브라우저 차이 보정하기]를 누르세요. DPI를 모른다면 크롬이나 엣지에서 하는 편이 정확합니다.'
       : '입력한 값과 차이가 큽니다. 마우스 프로그램에서 DPI를 다시 확인하거나 한 번 더 재 보세요.')
     : '입력한 값과 맞습니다. 손으로 재는 것이라 몇 % 차이는 정상입니다.' + (soft && k !== 1 ? ` (입력 보정 ×${k.toFixed(2)} 적용 중)` : '');
-  el.calibOut.innerHTML = `잰 값 <b>약 ${CAL.val} DPI</b>${cur > 0 ? ` · 입력한 ${cur} DPI와 ${fmtPct(diff, 0)} 차이` : ''}<br><small>DPI 칸은 한 바퀴 거리(cm)를 계산하고, 그 거리가 ${TUNE.CM_MIN}~${TUNE.CM_MAX} cm 안인지 보는 데 쓰입니다. 그 안에서는 DPI를 잘못 넣어도 추천 감도 숫자가 달라지지 않지만, 한계에 걸리면 시작이 막히거나 감도가 그 한계에서 멈춥니다.</small>`;
+  el.calibOut.innerHTML = `잰 값 <b>약 ${CAL.val} DPI</b>${cur > 0 ? ` · 입력한 ${cur} DPI와 ${fmtPct(diff, 0)} 차이` : ''}<br><small>DPI 칸은 한 바퀴 거리(cm)를 계산하고, 그 거리가 ${TUNE.CM_MIN}~${TUNE.CM_MAX} cm 안인지 보는 데 쓰입니다. DPI가 틀리면 한 바퀴 거리와 ${benchmark.studyRange.min}~${benchmark.studyRange.max} cm 구간 판단이 함께 틀어집니다.</small>`;
   el.calibOut.hidden = false; el.btnCalibGo.hidden = false; el.btnCalibUse.hidden = !far;
   syncCalibFix();
 }
@@ -2193,6 +2201,10 @@ function showResult() {
     S.evidence = { ...observed, sign: 0, reason: '후보 감도의 추가 8라운드에서 ' +
       (observed.status === '데이터 부족' ? '측정 표본이 부족했습니다.' : '조준 방향이 엇갈리거나 반대로 치우쳤습니다.') };
     S.candidate = null;
+  } else if (!X && S.candidate != null && !benchmark.withinStudyRange(cm360(g, S.startSens, dpi), cm360(g, S.candidate, dpi))) {
+    const { min, max } = benchmark.studyRange;
+    S.evidence = { ...S.evidence, sign: 0, reason: `쏠림은 반복됐지만 후보(${fmtSens(g, S.candidate)})가 연구에서 성과가 고르게 좋았던 ${min}~${max} cm 구간에서 벗어나거나 더 멀어져 비교하지 않습니다.` };
+    S.candidate = null;
   } else if (!X && S.candidate == null && S.evidence.sign) {
     S.evidence = { ...S.evidence, reason: cfg.tune === 0 ? '감도 고정 모드로 측정했습니다.' : `게임 설정 단위와 ${Math.round(benchmark.capFor(S.evidence.mean) * 100)}% 상한 안에 비교할 다른 값이 없습니다.` };
   }
@@ -2240,6 +2252,7 @@ function showResult() {
       <div><small>DPI × 감도</small><b id="decisionEdpi"></b></div><div><small>시작 감도 대비</small><b id="decisionChange"></b></div></div></div>
     <h3 class="sec">판정 근거</h3><p>${evidenceLine}</p>
     <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
+    <p class="fine">${rangeText(cm360(g, start, dpi))}${S.candidate == null ? '' : ' 최근에 감도나 마우스를 바꿨다면 손이 적응하는 동안 쏠림이 크게 나옵니다. 며칠 쓴 설정에서 잰 결과일 때 후보를 비교하세요.'}</p>
     <button class="primary" type="button" id="btnCompare">두 감도를 블라인드 비교 · ${4 * benchmark.blindRules.targets}개 표적</button>
     <button class="ghost" type="button" id="btnCross">후보 감도로 8라운드 교차 확인</button>
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>

@@ -64,6 +64,9 @@ function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
     if (lagR <= -0.35) out.push(`표적이 빠르게 이동할 때 조준점이 평균 ${Math.abs(o.lag).toFixed(1)}° 뒤에 머물렀어요. 방향이 바뀐 뒤 표적 중심을 다시 잡는 구간을 연습해 보세요.`);
     else if (lagR >= 0.35) out.push(`표적이 빠르게 이동할 때 조준점이 평균 ${o.lag.toFixed(1)}° 앞에 머물렀어요. 방향을 미리 짐작해 앞서가기보다 표적 중심을 보며 따라가세요.`);
     else out.push('좌우 이동 방향을 기준으로 앞이나 뒤에 치우치는 경향이 작았어요.');
+    // 앞뒤 치우침은 왕복하는 동안 서로 지워지므로, 움직인 거리의 비율로 따로 본다
+    if (o.gain > 0 && o.gain <= 0.88) out.push(`조준점이 좌우로 움직인 거리가 표적의 ${Math.round(o.gain * 100)}%였어요. 방향이 바뀌는 끝 구간까지 따라가지 못하고 있습니다.`);
+    else if (o.gain >= 1.15) out.push(`조준점이 좌우로 움직인 거리가 표적의 ${Math.round(o.gain * 100)}%였어요. 표적을 지나쳤다가 되돌아오는 움직임이 섞여 있습니다.`);
     if (o.lat > 0.7 * o.rad) out.push('위아래로도 자주 벗어났어요. 좌우로 따라갈 때 표적의 높이가 어떻게 변하는지 살펴보세요.');
     const slow = res[0], fast = res[res.length - 1];
     if (slow && fast && slow.on - fast.on >= 35) out.push(`느린 추적(${slow.on}%)에 비해 빠른 추적(${fast.on}%)에서 크게 떨어집니다. 속도가 올라갈 때 손이 따라가는 훈련이 필요한 구간입니다.`);
