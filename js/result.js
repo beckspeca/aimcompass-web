@@ -12,7 +12,7 @@ import { startComparison } from './comparison.js';
 import { startTrack } from './tracking-run.js';
 import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
-import { summarizeAimRun, renderAimDashboard } from './dashboard.js';
+import { summarizeAimRun, renderAimDashboard, renderRadar, radarValues, weakDirection } from './dashboard.js';
 import { ladderValuesFor, wideValuesFor } from './ladder-run.js';
 import { resultNext, verdictText } from './advice.js';
 import { startPractice } from './practice.js';
@@ -177,10 +177,13 @@ export function showResult() {
     <p class="fine">${evidenceLine}</p>
     <p class="fine">${rangeText(cm360(g, start, dpi))}${S.candidate == null ? '' : ' 최근에 감도나 마우스를 바꿨다면 손이 적응하는 동안 쏠림이 크게 나옵니다. 며칠 쓴 설정에서 잰 결과일 때 후보를 비교하세요.'}</p>
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
+    <div class="sec-row"><h3 class="sec">방향별 정확도</h3>
+    <label class="pick">측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label></div>
+    <div class="radar"><div class="dash-viz" id="radarChart"></div><div><p id="radarNote"></p><div class="tbl" id="radarTable"></div></div></div>
+    <p class="fine">가운데에서 멀수록 정확합니다. 방향 이름 아래의 숫자는 첫 클릭 명중률입니다. 첫 조준 정확도는 첫 움직임이 표적 자리에 얼마나 가깝게 멈췄는지이며, 움직이는 표적은 뺐습니다.</p>
     <div id="aimDash"></div>
     <details class="fold" id="foldDetail"><summary>방향별, 라운드별 기록</summary><div class="fold-body">
-    <div class="sec-row"><h3 class="sec">8방향 첫 조준</h3>
-    <label class="pick">측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label></div>
+    <h3 class="sec">8방향 첫 조준</h3>
     <div class="compass"><div id="directionChart"></div><div id="directionTable" class="tbl"></div></div>
     <p class="fine">정지 표적의 첫 조준 오차 중앙값을 표시합니다. 양수는 지나침, 음수는 못 미침입니다. 방향별 중앙값은 유효 움직임 3개부터 표시합니다.</p>
     <h3 class="sec">라운드별 기록</h3><div class="tbl"><table><thead><tr><th>라운드</th><th>쓴 감도</th><th>명중</th><th>첫 클릭 명중</th><th>첫 움직임</th><th>관찰</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -205,6 +208,10 @@ export function showResult() {
   const drawDirections = () => {
     const trials = directionRound.value === '' ? aimSummary.allTrials : H[Number(directionRound.value)].trials;
     const profile = benchmark.directionProfile(trials);
+    renderRadar($('radarChart'), profile);
+    const cell = v => v == null ? '—' : v + '%', weak = weakDirection(profile);
+    $('radarNote').textContent = weak ? `${weak.name} 표적에서 첫 클릭 명중률이 ${Math.round(weak.firstHits / weak.targets * 100)}%로 전체 ${Math.round(weak.all * 100)}%보다 낮습니다. ${weak.targets}개로 잰 값이라, 여러 번 되풀이되는지 함께 보세요.` : '전체보다 뚜렷하게 낮은 방향은 없습니다.';
+    $('radarTable').innerHTML = `<table><thead><tr><th>표적 방향</th><th>표적 수</th><th>첫 클릭 명중</th><th>첫 조준 정확도</th><th>최종 명중</th></tr></thead><tbody>${profile.map(d => { const [hit, aim, click] = radarValues(d); return `<tr><td>${d.name}</td><td>${d.targets}</td><td>${cell(click)}</td><td>${cell(aim)}</td><td>${cell(hit)}</td></tr>`; }).join('')}</tbody></table>`;
     $('directionChart').innerHTML = directionCompass(profile);
     const rows = profile.map(d => `<tr><td>${d.name}</td><td>${d.targets}</td><td>${d.targets ? d.firstHits + ' / ' + d.targets : '—'}</td><td>${d.n}</td><td>${d.median == null ? '자료 부족' : fmtPct(d.median * 100, 1)}</td></tr>`).join('');
     $('directionTable').innerHTML = `<table><thead><tr><th>표적 방향</th><th>표적 수</th><th>첫 클릭 명중</th><th>유효 움직임</th><th>첫 조준 오차</th></tr></thead><tbody>${rows}</tbody></table>`;

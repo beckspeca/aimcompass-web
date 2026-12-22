@@ -436,3 +436,53 @@ export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, ser
   });
   svg.addEventListener('mouseleave', () => { tip.hidden = true; vx.setAttribute('visibility', 'hidden'); });
 }
+
+// 방향별 정확도 방사형 그래프. 표적이 3개보다 적은 방향은 우연에 크게 흔들리므로 꼭짓점을 찍지 않고 남은 방향끼리 잇는다
+export const RADAR_MIN = 3;
+const RADAR = [
+  { name: '최종 명중', color: '#338ced', of: d => d.hits / d.targets },
+  { name: '첫 조준 정확도', color: '#c98500', of: d => d.accuracy },
+  { name: '첫 클릭 명중', color: '#1baf7a', of: d => d.firstHits / d.targets },
+];
+export const radarValues = d => RADAR.map(s => { const v = d.targets >= RADAR_MIN ? s.of(d) : null; return Number.isFinite(v) ? Math.round(v * 100) : null; });
+
+export function renderRadar(box, profile) {
+  const W = 460, HT = 400, CX = W / 2, CY = HT / 2, R = 138, vals = profile.map(radarValues), first = RADAR.length - 1;
+  const at = (i, v) => { const a = i * Math.PI / 4; return [(CX + Math.cos(a) * R * v / 100).toFixed(1), (CY - Math.sin(a) * R * v / 100).toFixed(1)]; };
+  const ring = v => profile.map((d, i) => at(i, v).join(' ')).join(' L');
+  const grid = [100, 75, 50, 25].map(v => `<path d="M${ring(v)}Z" fill="${v === 100 ? 'rgba(255,255,255,.035)' : 'none'}" stroke="var(--grid)" stroke-width="1"/>`).join('')
+    + profile.map((d, i) => { const [x, y] = at(i, 100); return `<line x1="${CX}" y1="${CY}" x2="${x}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`; }).join('');
+  const shapes = RADAR.map((s, k) => {
+    const pts = vals.map((v, i) => v[k] == null ? null : at(i, v[k])).filter(Boolean);
+    if (pts.length < 3) return '';
+    return `<path data-series="${k}" d="M${pts.map(p => p.join(' ')).join(' L')}Z" fill="${s.color}" fill-opacity=".16" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="1.5"/>`).join('')}`;
+  }).join('');
+  // 눈금 숫자는 표적이 가장 드문 위쪽 축 옆에 둔다
+  const ticks = [50, 100].map(v => `<text x="${CX + 5}" y="${CY - R * v / 100 + (v === 100 ? 13 : -4)}" font-size="11" fill="var(--text-secondary)">${v}</text>`).join('');
+  const labels = profile.map((d, i) => {
+    const a = i * Math.PI / 4, c = Math.cos(a), x = CX + c * (R + 14), y = CY - Math.sin(a) * (R + 24), side = Math.abs(c) < 0.1 ? 'middle' : c > 0 ? 'start' : 'end', v = vals[i][first];
+    return `<text x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="${side}" font-size="13" fill="var(--text-secondary)">${d.name}</text>
+      <text x="${x.toFixed(1)}" y="${(y + 15).toFixed(1)}" text-anchor="${side}" font-size="${v == null ? 12 : 16}" font-weight="700" fill="${v == null ? 'var(--text-secondary)' : 'var(--text-primary)'}">${v == null ? '자료 부족' : v + '%'}</text>`;
+  }).join('');
+  const wedge = i => { const p = o => { const a = (i + o) * Math.PI / 4; return `${(CX + Math.cos(a) * (R + 50)).toFixed(1)} ${(CY - Math.sin(a) * (R + 50)).toFixed(1)}`; }; return `<path data-i="${i}" d="M${CX} ${CY} L${p(-0.5)} L${p(0.5)}Z" fill="transparent"/>`; };
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${HT}" role="img" aria-label="방향별 정확도 방사형 그래프. 같은 값이 표에 있습니다.">${grid}${shapes}${ticks}${labels}${profile.map((d, i) => wedge(i)).join('')}</svg>
+    <div class="dash-legend">${[...RADAR].reverse().map(s => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')}</div><div class="tip" hidden></div>`;
+  const tip = box.querySelector('.tip'), svg = box.querySelector('svg');
+  svg.addEventListener('mousemove', e => {
+    const i = e.target.dataset?.i; if (i == null) { tip.hidden = true; return; }
+    const d = profile[+i], v = vals[+i], r = box.getBoundingClientRect();
+    tip.innerHTML = `<b>${d.name} · 표적 ${d.targets}개</b>` + (d.targets < RADAR_MIN ? `<span>${RADAR_MIN}개부터 표시합니다</span>` : [...RADAR].map((s, k) => `<span>${s.name} ${v[k] == null ? '자료 부족' : v[k] + '%'}</span>`).reverse().join(''));
+    tip.hidden = false;
+    const x = e.clientX - r.left;
+    tip.style.left = (x > r.width - tip.offsetWidth - 16 ? x - tip.offsetWidth - 12 : x + 14) + 'px';
+    tip.style.top = (e.clientY - r.top - 12) + 'px';
+  });
+  svg.addEventListener('mouseleave', () => { tip.hidden = true; });
+}
+
+// 전체보다 눈에 띄게 낮은 방향 하나. 표적이 5개보다 적거나 차이가 15%p 미만이면 말하지 않는다
+export function weakDirection(profile) {
+  const n = profile.reduce((s, d) => s + d.targets, 0), all = n ? profile.reduce((s, d) => s + d.firstHits, 0) / n : 0;
+  const low = profile.filter(d => d.targets >= 5).sort((a, b) => a.firstHits / a.targets - b.firstHits / b.targets)[0];
+  return low && all - low.firstHits / low.targets >= 0.15 ? { ...low, all } : null;
+}

@@ -30,6 +30,10 @@ test('반복된 방향 차이와 표본 부족을 구분하고 이동·끊김을
   assert.equal(profile[4].sign, -1);
   assert.equal(profile[2].median, null);
   assert.equal(profile[2].sign, 0);
+  // 정확도는 지나침과 못 미침을 가리지 않고 벗어난 만큼 뺀다
+  assert.ok(Math.abs(profile[0].accuracy - (1 - 0.26 / 3)) < 1e-9);
+  assert.ok(Math.abs(profile[4].accuracy - 0.88) < 1e-9);
+  assert.equal(profile[2].accuracy, null);
 });
 
 test('두 후보의 과제 구성은 같고 두 번째 쌍의 감도 순서는 뒤집힌다', () => {
