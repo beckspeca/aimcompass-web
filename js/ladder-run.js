@@ -13,11 +13,20 @@ export function ladderValuesFor({ game, sens, dpi }) {
   const [lo, hi] = sensLimits(game, dpi), cm = x => cm360(game, x, dpi);
   return ladder.values(sens, game.step, game.dec, x => x >= lo && x <= hi && benchmark.withinStudyRange(cm(sens), cm(x)));
 }
+// 8라운드의 쏠림(mean)을 되돌린 두 감도. 비교할 값이 없으면 null
+export function wideValuesFor({ game, sens, dpi }, mean) {
+  const [lo, hi] = sensLimits(game, dpi), cm = x => cm360(game, x, dpi), [a, b] = benchmark.band;
+  const list = ladder.wideValues(sens, mean - (a + b) / 2, game.step, game.dec, x => x >= lo && x <= hi && benchmark.withinStudyRange(cm(sens), cm(x)));
+  return list.some((v, i) => i && v != null) ? list : null;
+}
 // 처음 화면에서는 마우스 고정 전이라 원래 값을 받는지 아직 모른다. 그때는 이 브라우저에서 예상되는 값으로 본다
 export function ladderConditions(fov, cfg) {
   const raw = G.rawInput ?? CHROMIUM;
   return JSON.stringify([fov, cfg.size, cfg.dist, cfg.speed, raw, raw ? 1 : G.inScale]);
 }
+
+// 넓은 비교는 비교한 값까지 같아야 한 묶음이다
+const wideConditions = (base, values) => JSON.stringify([...JSON.parse(base), 'wide', ...values]);
 
 // 같은 감도와 조건으로 잰, 아직 결론이 나지 않은 묶음
 export function ladderSeries(list, key) {
@@ -25,12 +34,21 @@ export function ladderSeries(list, key) {
   return same.slice(same.findLastIndex(e => e.closed) + 1);
 }
 
+// 처음 화면의 비교 단추가 할 일: 모으다 만 넓은 비교가 있으면 그것을 잇고, 없으면 위아래 10%를 비교한다
+export function ladderChoice(v, cfg) {
+  const list = saved.games?.[v.game.id]?.ladder, base = ladderConditions(v.fov, cfg), key = { sens: v.sens, dpi: v.dpi, yaw: v.game.yaw };
+  const last = (Array.isArray(list) ? list : []).findLast(e => e?.wide && Array.isArray(e.values) && Object.keys(key).every(k => e[k] === key[k]) && e.conditions === wideConditions(base, e.values));
+  const open = last ? ladderSeries(list, { ...key, conditions: last.conditions }) : [];
+  if (open.length) return { values: last.values, wide: true, series: open };
+  return { values: ladderValuesFor(v), wide: false, series: ladderSeries(list, { ...key, conditions: base }) };
+}
+
 // 보관한 비교를 묶음으로 나눈다. 같은 감도와 조건이면 한 묶음이고, 결론이 나면 다음 기록부터 새 묶음이다. 최근 것부터
 export function ladderGroups(list) {
   const open = new Map(), groups = [];
   for (const e of (Array.isArray(list) ? list : []).filter(e => e && e.arms && Array.isArray(e.values))) {
     const key = JSON.stringify([e.sens, e.dpi, e.yaw, e.conditions]);
-    if (!open.has(key)) { const g = { key, sens: e.sens, dpi: e.dpi, entries: [] }; open.set(key, g); groups.push(g); }
+    if (!open.has(key)) { const g = { key, sens: e.sens, dpi: e.dpi, wide: !!e.wide, entries: [] }; open.set(key, g); groups.push(g); }
     const g = open.get(key);
     g.entries.push(e); g.at = e.at;
     if (e.closed) { g.closed = e.closed; g.chosen = e.chosen ?? e.values[ladder.combine(g.entries).winner]; open.delete(key); }
@@ -76,7 +94,7 @@ export function saveControl(c) {
 export function showLadderResult(c) {
   const g = S.game, dpi = S.dpi, base = c.values[0], fmt = v => fmtSens(g, v);
   const one = ladder.summarize(c.blocks, c.badFrames);
-  const key = { sens: base, dpi, yaw: g.yaw, conditions: ladderConditions(S.fov, S.cfg) };
+  const key = { sens: base, dpi, yaw: g.yaw, conditions: c.wide ? wideConditions(ladderConditions(S.fov, S.cfg), c.values) : ladderConditions(S.fov, S.cfg), ...(c.wide ? { wide: true } : {}) };
   const mine = (saved.games ||= {})[g.id] ||= {};
   const before = ladderSeries(mine.ladder, key), entry = { at: Date.now(), ...key, values: c.values, arms: one.arms };
   const series = one.status === 'ok' ? [...before, entry] : before;
@@ -99,7 +117,7 @@ export function showLadderResult(c) {
     reason = `${sum.sessions}번 모은 결과 ${c.labels[sum.winner]}(${fmt(value)})에서 같은 표적을 평균 ${(sum.arms[sum.winner].gain * 100).toFixed(1)}% 빨리 맞혔습니다. 바꾼 뒤 며칠 써 보고 새 감도에서 다시 비교하세요.`;
   } else if (sum.state === 'keep') {
     status = '유지';
-    reason = `${sum.sessions}번 모은 결과 위아래 어느 쪽도 지금 감도보다 뚜렷하게 빠르지 않습니다.`;
+    reason = `${sum.sessions}번 모은 결과 ${c.wide ? '두 후보' : '위아래'} 어느 쪽도 지금 감도보다 뚜렷하게 빠르지 않습니다.`;
   } else {
     status = '유지'; const left = Math.max(1, minSessions - sum.sessions);
     reason = sum.state === 'collect' ? `지금까지 ${sum.sessions}번 모았습니다. ${left}번 더 재면 판정합니다. 하루에 몰아서 하기보다 다른 날에 나눠서 재세요.`
@@ -108,8 +126,8 @@ export function showLadderResult(c) {
   S.ladderResult = { status, value, state: sum.state, sessions: sum.sessions, session: one.status };
   // 모으는 중에는 평균 차이를 미리 보여 주지 않는다. 어느 쪽이 앞서는지 알면 다음 측정이 가려지지 않는다.
   const gain = i => closed && sum.arms[i] ? `${fmtPct(sum.arms[i].gain * 100, 1)} (${fmtPct(sum.arms[i].low * 100, 1)} ~ ${fmtPct(sum.arms[i].high * 100, 1)})` : null;
-  const rows = [1, 0, 2].filter(i => c.values[i] != null).map(i => `<tr><td>${c.labels[i]}</td><td>${fmt(c.values[i])}</td><td>${cm360(g, c.values[i], dpi).toFixed(1)} cm</td><td>${i === 0 ? '기준' : gain(i) ?? '결론이 나면 공개'}</td></tr>`).join('');
-  el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${g.name} · ${dpi} DPI · 위아래 감도 비교</p>
+  const rows = (c.wide ? [0, 1, 2] : [1, 0, 2]).filter(i => c.values[i] != null).map(i => `<tr><td>${c.labels[i]}</td><td>${fmt(c.values[i])}</td><td>${cm360(g, c.values[i], dpi).toFixed(1)} cm</td><td>${i === 0 ? '기준' : gain(i) ?? '결론이 나면 공개'}</td></tr>`).join('');
+  el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${g.name} · ${dpi} DPI · ${c.wide ? '넓은 감도 비교' : '위아래 감도 비교'}</p>
       <h2 id="ladderStatus" class="verdict" data-s="${status === '변경 권장' ? 'change' : status === '유지' ? 'keep' : 'lack'}">${status}</h2><div class="hero"><span class="num">${fmt(value)}</span></div><p class="sub">${reason}</p></div>
       <div class="kpis"><div><small>모은 측정</small><b>${sum.sessions} / ${closed ? sum.sessions : sum.sessions < minSessions ? minSessions : maxSessions}번</b></div>
       <div><small>한 바퀴(360°) 거리</small><b>${cm360(g, value, dpi).toFixed(1)} cm</b></div></div></div>
@@ -119,7 +137,7 @@ export function showLadderResult(c) {
     ${c.values.includes(null) ? '한쪽 감도는 잴 수 있는 범위나 연구에서 성과가 고르게 좋았던 구간을 벗어나 뺐습니다.' : ''}</p>
     ${closed ? '' : note(steadinessLine(g.id))}
     <div class="actions"><button id="btnLadderAgain" class="${closed ? 'ghost' : 'primary'}" type="button">한 번 더 비교</button><button id="btnLadderBack" class="${closed ? 'primary' : 'ghost'}" type="button">처음으로</button></div>`;
-  $('btnLadderAgain').addEventListener('click', () => { el.inSens.value = value; onInput(); startRun(performance.now(), { ladder: true }); });
+  $('btnLadderAgain').addEventListener('click', () => { el.inSens.value = value; onInput(); startRun(performance.now(), { ladder: true, ...(c.wide && !closed ? { values: c.values } : {}) }); });
   $('btnLadderBack').addEventListener('click', () => { toMenu(); el.inSens.value = value; onInput(); });
   el.result.hidden = false; el.result.scrollTop = 0;
 }

@@ -9,6 +9,7 @@ import { startRun, fire } from './run.js';
 import { tick } from './loop.js';
 import { addMouse } from './input.js';
 import { startPractice } from './practice.js';
+import { startComparison } from './comparison.js';
 
 // 손에 익은 감도(ideal)가 정해진 가상 사용자가 다른 감도(start)에서 시작했을 때 어디로 가는지 본다.
 // natural: 첫 움직임이 원래 못 미치는 정도(손버릇), noise: 표적마다 흔들리는 정도
@@ -22,7 +23,7 @@ export function simulate(o = {}) {
   const FR = o.frame || 4, natural = o.natural ?? -0.03, noise = o.noise ?? 0.05, aMax = o.adaptMax ?? (o.carry ? 1 : 0.5), aRate = o.adaptRate ?? 0.05;
   const mj = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u);
   const realRandom = Math.random; Math.random = rnd;
-  // rec: 사람이 할 때처럼 측정 기록을 남긴다 · idle: 마우스를 전혀 안 움직인다 · side: 첫 움직임이 거리는 맞지만 옆으로 표적 반지름의 몇 배 빗나간다
+  // compare: 후보가 생기면 블라인드 비교까지 이어서 한다 · rec: 사람이 할 때처럼 측정 기록을 남긴다 · idle: 마우스를 전혀 안 움직인다 · side: 첫 움직임이 거리는 맞지만 옆으로 표적 반지름의 몇 배 빗나간다
   // noFix: 고치는 움직임 없이 첫 움직임 끝에 한 번 쏘고 만다
   G.sim = true; G.simKeep = !!o.keep; G.simRec = !!o.rec;
   // 마우스는 hz로 값을 보내고, 브라우저는 화면 한 장(FR ms)마다 그 사이 값을 합쳐서 한 번에 넘긴다
@@ -61,8 +62,12 @@ export function simulate(o = {}) {
   const once = (start, cross) => {
     selectGame(base.id); el.inDpi.value = o.dpi || 800; el.inSens.value = start; onInput();
     G.last = t;
-    if (o.practice) startPractice(o.practice); else startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.control ? { control: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
+    if (o.practice) startPractice(o.practice); else startRun(t, { ...(o.values ? { values: o.values } : {}), ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.control ? { control: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
     if (G.phase !== 'ready') throw new Error('시작하지 못했습니다: ' + el.menuError.textContent);
+    return drive(start);
+  };
+  // 지금 준비된 측정을 결과 화면까지 쏜다
+  const drive = start => {
     // 손이 실제로 느끼는 감도: 마우스가 보낸 값 1당 도는 각도 (브라우저가 곱한 배율과 보정을 모두 거친 값)
     const felt = () => Math.log(S.k * OS * inK());
     const kStar = Math.log(degPerCount(S.game, ideal));
@@ -137,6 +142,12 @@ export function simulate(o = {}) {
   };
   try {
     const A = once(start0);
+    // compare: 후보가 생기면 이어서 블라인드 비교까지 한다
+    if (o.compare) {
+      if (G.phase !== 'result' || S.candidate == null) return { ...A, blind: null };
+      const parent = S; startComparison([start0, S.candidate]); drive(start0);
+      return { ...A, blind: parent.blind, result: { ...parent.decision, candidate: parent.candidate, evidence: parent.evidence } };
+    }
     if (!o.cross || G.phase !== 'result') return A;
     if (S.candidate == null) return { A, B: null };
     const B = once(S.candidate, { start: start0, candidate: S.candidate, evidence: S.evidence });

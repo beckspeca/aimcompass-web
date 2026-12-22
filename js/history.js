@@ -32,9 +32,9 @@ function ladderBlock(g, groups, steady) {
   const { minSessions, maxSessions } = ladder.rules;
   const rows = groups.slice(0, 8).map(s => {
     const n = s.entries.length, state = s.closed ?? (n < minSessions ? 'collect' : 'more');
-    return [day(s.at), `${fmtSens(g, s.sens)} · ${s.dpi} DPI`, s.closed ? `${n}번` : `${n} / ${n < minSessions ? minSessions : maxSessions}번`, state === 'change' ? `${SHOWN.change} · ${fmtSens(g, s.chosen)}` : SHOWN[state]];
+    return [day(s.at), s.wide ? '넓게' : '±10%', `${fmtSens(g, s.sens)} · ${s.dpi} DPI`, s.closed ? `${n}번` : `${n} / ${n < minSessions ? minSessions : maxSessions}번`, state === 'change' ? `${SHOWN.change} · ${fmtSens(g, s.chosen)}` : SHOWN[state]];
   });
-  return `<h3 class="sec">위아래 감도 비교와 내 손의 흔들림</h3>${rows.length ? table(['마지막 측정', '지금 감도', '모은 횟수', '판정'], rows) : ''}
+  return `<h3 class="sec">위아래 감도 비교와 내 손의 흔들림</h3>${rows.length ? table(['마지막 측정', '폭', '지금 감도', '모은 횟수', '판정'], rows) : ''}
     ${steady ? `<p id="histSteady">표적 하나를 맞히는 시간은 같은 감도에서도 약 <b>${Math.round(steady.each * 100)}%</b>씩 흩어졌습니다 (같은 표적 ${steady.pairs}쌍 기준). 다른 감도가 정말 더 빠를 때 위아래 감도 비교가 찾아낼 확률은 다음과 같습니다.</p>
     ${table(['실제 차이', `${minSessions}번 모았을 때`, `${maxSessions}번까지 모았을 때`], steady.chances.map(c => [`${Math.round(c.gain * 100)}% 빠름`, chanceText(c.first), chanceText(c.last)]))}
     <p class="fine">내 기록의 흔들림으로 판정을 400번 돌려 본 추정입니다. 확률이 낮으면 유지로 끝나도 차이가 없다는 뜻은 아닙니다.</p>`

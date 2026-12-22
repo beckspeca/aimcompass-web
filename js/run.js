@@ -11,7 +11,7 @@ import { recQ, recStart, recRound, recSpawn, recClose, recRoundEnd } from './rec
 import { readCfg, readInputs, onInput, toMenu } from './menu.js';
 import { newTrial, planeOf, measure, shotAt, trialOut } from './trial.js';
 import { startComparison, endComparisonBlock } from './comparison.js';
-import { ladderValuesFor } from './ladder-run.js';
+import { ladderChoice } from './ladder-run.js';
 import { trkFire } from './tracking-run.js';
 import { practiceTarget } from './practice.js';
 import { requestLock } from './input.js';
@@ -43,7 +43,9 @@ export function startRun(now = performance.now(), opt = {}) {
   buildArena(v.game.arena); setTargetColor(targetColorOf(v.game, cfg)); setFov(v.game, v.fov); hideTargets();
   if (opt.ladder) {
     if (S.rec) S.rec.kind = 'ladder';
-    startComparison(ladderValuesFor(v), { ladder: true });
+    // values: 8라운드 결과에서 넘겨받은 넓은 비교의 감도
+    const pick = opt.values ? { values: opt.values, wide: true } : ladderChoice(v, cfg);
+    startComparison(pick.values, { ladder: true, wide: pick.wide });
     return;
   }
   if (opt.control) {

@@ -14,7 +14,7 @@ export let S = null;   // 진행 중인 측정
 export const setS = v => { S = v; };
 
 // 화면에 표시하고 기록에 남기는 판 번호
-export const APP_REV = '6.15';
+export const APP_REV = '6.17';
 
 // id 로 찾아 둔 화면 요소
 export const el = {};
@@ -26,5 +26,13 @@ export const store = {
   save(d) { if (G.sim) return; try { localStorage.setItem('aimfit.v1', JSON.stringify(d)); } catch (e) { /* 저장이 막혀 있어도 그냥 진행 */ } },
 };
 export const saved = store.load();
+// 창을 둘 이상 열어 두면 저장할 때마다 전체를 덮어쓴다. 다른 창이 저장한 내용을 바로 받아 두어야 그 창의 기록을 지우지 않는다
+export function adoptSaved(text) {
+  let next; try { next = JSON.parse(text); } catch (e) { return false; }
+  if (!next || typeof next !== 'object' || Array.isArray(next)) return false;
+  for (const k of Object.keys(saved)) if (!(k in next)) delete saved[k];
+  Object.assign(saved, next);
+  return true;
+}
 
 export const running = () => !!S && (G.phase === 'ready' || G.phase === 'playing' || G.phase === 'between');
