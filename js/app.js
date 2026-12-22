@@ -258,7 +258,7 @@ const boundsFor = (style, cfg = DEFAULT_CFG) => {
 const EYE = 1.6, TARGET_R = 14;
 const canvas = $('view');
 let renderer, scene, camera, GEO, arena = null, maxAniso = 1;
-const targets = [], parts = [];
+const targets = [], parts = [], ring = { m: null, life: 0, max: 200, r: 1 };
 
 // 화질 단계. 화면이 느리면 한 단계씩 낮춘다 (pr: 픽셀 배율 상한, shadow: 그림자 해상도, 0이면 끔)
 const QL = [{ name: '높음', pr: 2, shadow: 2048 }, { name: '보통', pr: 1.25, shadow: 1024 }, { name: '낮음', pr: 1, shadow: 0 }, { name: '가장 낮음', pr: 0.75, shadow: 0 }];
@@ -311,6 +311,8 @@ function initEngine() {
     g.add(rim, core); g.visible = false; scene.add(g);
     targets.push({ g, core, r: 1, born: 0 });
   }
+  ring.m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  ring.m.visible = false; scene.add(ring.m);
   for (let i = 0; i < 40; i++) {
     const m = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ transparent: true }));
     m.visible = false; scene.add(m);
@@ -348,7 +350,16 @@ function resize() {
   st.setProperty('--vw', (w / ui).toFixed(1) + 'px');   // 크기를 맞춘 요소 안에서 본 화면 너비
   st.setProperty('--hudw', (Math.min(w, h * 16 / 9) / ui).toFixed(1) + 'px');   // 아주 넓은 화면에서는 진행 표시를 가운데 16:9 안에 둔다
   Q.hold = performance.now() + 700;
-  shadowDirty(); updateEnv();
+  syncView(); shadowDirty(); updateEnv();
+}
+
+// 처음 화면에서는 왼쪽 설정 판에 가리지 않는 자리의 가운데로 연습장을 옮겨 그린다. 측정할 때는 항상 화면 전체를 그대로 쓴다.
+const PANEL_W = 500, STAGE_MIN = 1000;   // css/style.css 의 .panel 너비, .stage 를 보이는 최소 너비와 같다
+function syncView() {
+  if (!camera) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  if (G.phase === 'menu' && w >= STAGE_MIN && h > 0) camera.setViewOffset(w, h, -PANEL_W / 2, 0, w, h);
+  else if (camera.view && camera.view.enabled) camera.clearViewOffset();
 }
 
 function setQuality(lv) {
@@ -375,7 +386,11 @@ function placeTarget(i, yaw, pitch, radDeg, now, pop) {
   t.g.visible = true; shadowDirty();
 }
 function hideTargets() { for (const t of targets) t.g.visible = false; shadowDirty(); }
+const calmFx = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 function burst(pos, hex, r) {
+  if (calmFx.matches) return;
+  ring.m.position.copy(pos); ring.m.quaternion.copy(camera.quaternion); ring.m.material.color.set(hex);
+  ring.r = r; ring.life = ring.max; ring.m.visible = true;
   let n = 0;
   for (const p of parts) {
     if (p.life > 0) continue;
@@ -394,6 +409,11 @@ function updateFx(now, dt) {
     const k = clamp((now - t.born) / 80, 0, 1);
     t.g.scale.setScalar(t.r * (0.55 + 0.45 * k));
     if (t.pop && k >= 1) { t.pop = false; shadowDirty(); }   // 다 커진 뒤 그림자를 한 번 더 맞춘다
+  }
+  if (ring.life > 0) {
+    ring.life -= dt;
+    const k = 1 - Math.max(0, ring.life) / ring.max;
+    ring.m.visible = ring.life > 0; ring.m.scale.setScalar(ring.r * (1 + 0.9 * k)); ring.m.material.opacity = 0.8 * (1 - k);
   }
   for (const p of parts) {
     if (p.life <= 0) continue;
@@ -741,7 +761,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.12';
+const APP_REV = '6.13';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1136,7 +1156,7 @@ async function recSaveWhenReady(msgEl, failText) {
 }
 
 const el = {};
-for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary']) el[id] = $(id);
+for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary', 'rulerZone', 'rulerMark', 'rulerTicks', 'startMeta', 'session', 'touchNote']) el[id] = $(id);
 
 const store = {
   load() { try { return JSON.parse(localStorage.getItem('aimfit.v1')) || {}; } catch (e) { return {}; } },
@@ -1176,10 +1196,12 @@ function syncCfgUI(saveIt = false) {
   setTargetColor(targetColorOf(g, c));
   const rds = roundsFor(g.style, c), totN = rds.reduce((a, r) => a + r.n, 0);
   const def = isDefaultCfg(c);
-  if (el.cfgBadge) el.cfgBadge.textContent = def ? '표준 기본값' : '맞춤 설정됨';
+  if (el.cfgBadge) el.cfgBadge.textContent = def ? '표준' : '맞춤 설정';
+  if (el.startMeta) el.startMeta.textContent = `${rds.length}라운드 · 표적 ${totN}개 · 약 ${c.count < 1 ? 3 : c.count > 1 ? 5 : 4}분`;
+  if (el.session) el.session.innerHTML = rds.map(r => `<li><b>${r.name}</b><span>${r.n}</span></li>`).join('');
   const tuneTxt = c.tune === 0 ? '감도 고정(에임 측정)' : c.tune === 1 ? '표준 후보 폭 (최대 5%, 큰 오차는 10%)' : `후보 폭 가중치 ${Math.round(c.tune * 100)}%`;
   const styleMap = { auto: '게임 기본 배치', tactical: '수평 헤드라인', mobile: '입체·대각 기동', micro: '미세·근접 집중', flick: '넓은 플릭 집중' };
-  if (el.cfgSummary) el.cfgSummary.innerHTML = `총 8라운드(과녁 <b>${totN}개</b>) · 크기 <b>${Math.round(c.size * 100)}%</b> · 거리 <b>${Math.round(c.dist * 100)}%</b> · ${styleMap[c.style] || '기본'} · <b>${tuneTxt}</b>`;
+  if (el.cfgSummary) el.cfgSummary.innerHTML = `크기 ${Math.round(c.size * 100)}% · 거리 ${Math.round(c.dist * 100)}% · ${styleMap[c.style] || '기본'} · ${tuneTxt}`;
   if (G.phase === 'menu') {
     const now = performance.now();
     [[-13, 3, 1.5 * c.size], [7, 6, 1.0 * c.size], [21, 2, 1.8 * c.size]].forEach((p, i) => placeTarget(i, p[0], p[1], clamp(p[2], 0.35, 3.5), now, false));
@@ -1188,11 +1210,11 @@ function syncCfgUI(saveIt = false) {
   return c;
 }
 
-function setPhase(p, now) { G.phase = p; G.phaseT = now; }
+function setPhase(p, now) { G.phase = p; G.phaseT = now; syncView(); }
 
 // ── 처음 화면 ──
 function buildMenu() {
-  el.games.innerHTML = GAMES.map(g => `<button type="button" class="game" data-id="${g.id}" style="--c:${g.color}" aria-pressed="false"><i></i><b>${g.name}</b><small>${g.arenaName}</small></button>`).join('');
+  el.games.innerHTML = GAMES.map(g => `<button type="button" class="game" data-id="${g.id}" style="--c:${g.color}" aria-pressed="false"><b>${g.name}</b><small>${g.arenaName}</small></button>`).join('');
   el.games.addEventListener('click', e => { const b = e.target.closest('.game'); if (b) selectGame(b.dataset.id); });
   for (const i of [el.inDpi, el.inSens, el.inFov, el.inYaw]) i.addEventListener('input', onInput);
   el.btnStart.addEventListener('click', () => startRun());
@@ -1226,6 +1248,8 @@ function buildMenu() {
     recSaveWhenReady(el.menuRecMsg, '저장하지 못했습니다.');
   });
   if (el.btnMenuRecClear) el.btnMenuRecClear.addEventListener('click', () => { recStore.clear(); if (el.menuRecMsg) el.menuRecMsg.textContent = ''; });
+  buildRuler();
+  el.touchNote.hidden = !window.matchMedia || matchMedia('(any-pointer: fine)').matches;
   applyCfgToDom(saved.cfg || DEFAULT_CFG);
   for (const s of [el.cfgSize, el.cfgDist, el.cfgCount, el.cfgStyle, el.cfgSpeed, el.cfgTune, el.cfgChShape, el.cfgChColor, el.cfgTColor]) {
     if (s) s.addEventListener('change', () => syncCfgUI(true));
@@ -1236,6 +1260,14 @@ function buildMenu() {
   syncCfgUI(false);
   { const v = document.getElementById('verRev'); if (v) v.textContent = APP_REV; }
   recStore.load();
+}
+
+// 한 바퀴 거리 눈금자: 배로 늘어날 때마다 같은 간격이 되게 로그 눈금을 쓴다
+const rulerPos = cm => +(clamp(Math.log(cm / TUNE.CM_MIN) / Math.log(TUNE.CM_MAX / TUNE.CM_MIN), 0, 1) * 100).toFixed(2);
+function buildRuler() {
+  const { min, max } = benchmark.studyRange;
+  el.rulerZone.style.left = rulerPos(min) + '%'; el.rulerZone.style.width = rulerPos(max) - rulerPos(min) + '%';
+  el.rulerTicks.innerHTML = [TUNE.CM_MIN, 10, min, 40, max, TUNE.CM_MAX].map(v => `<span style="left:${rulerPos(v)}%">${v}</span>`).join('');
 }
 
 function selectGame(id) {
@@ -1250,7 +1282,7 @@ function selectGame(id) {
   el.inFov.hidden = !!g.fovFixed; el.fovFixed.hidden = !g.fovFixed;
   if (g.fovFixed) el.fovFixed.textContent = `${g.fov}° (고정)`;
   else { el.inFov.min = g.fovMin; el.inFov.max = g.fovMax; el.inFov.value = my.fov ?? g.fov; }
-  el.previewTag.innerHTML = `미리 보기 · <b>${g.arenaName}</b>`;
+  el.previewTag.textContent = g.arenaName;
   buildArena(g.arena);
   const c = G.sim ? DEFAULT_CFG : readCfg();
   setTargetColor(targetColorOf(g, c));
@@ -1281,9 +1313,11 @@ function onInput() {
   const v = readInputs();
   el.menuError.hidden = !v.err; el.menuError.textContent = v.err;
   el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = !!v.err;
+  el.rulerMark.hidden = !!v.err;
   if (v.err) { el.derived.textContent = ''; return; }
   const cmNow = cm360(v.game, v.sens, v.dpi);
-  el.derived.innerHTML = `지금 설정이면 한 바퀴(360°) 도는 데 마우스를 <b>${cmNow.toFixed(1)} cm</b> 움직입니다. ${rangeText(cmNow)}`;
+  el.rulerMark.style.left = rulerPos(cmNow) + '%';
+  el.derived.innerHTML = `<b>${cmNow.toFixed(1)} cm</b><span>마우스로 한 바퀴(360°) 도는 거리입니다. ${rangeText(cmNow)}</span>`;
   setFov(v.game, v.fov);
 }
 
@@ -1565,9 +1599,9 @@ function fire(now = performance.now()) {
   if (shot.hit) {
     R.hits++;
     if (!G.sim) burst(targets[0].g.position, targetColorOf(S.game, S.cfg), targets[0].r);
-    sfx.hit(); flashHit();
+    sfx.hit(); flashShot('hit');
     closeTrial(now, true);
-  } else sfx.miss();
+  } else { sfx.miss(); flashShot('miss'); }
 }
 
 function roundAimStats(trials, st) {
@@ -1705,6 +1739,7 @@ function trkHud(c, i) {
   el.hudRound.textContent = `트래킹 ${i + 1} / ${TRK_DRILLS.length} · ${TRK_DRILLS[i].name}`;
   el.hudCount.textContent = `${left}초`;
   el.hudAcc.textContent = c.tot ? `표적 위 ${Math.round(c.on / c.tot * 100)}%` : '';
+  setPipFill(c.t / c.dur);
 }
 function startTrack(opt = {}) {
   let base;
@@ -2099,14 +2134,20 @@ function updateHud() {
     return;
   }
   const R = S.R;
-  el.hudCount.textContent = R ? `${R.trials.length} / ${sp.n}` : `0 / ${sp.n}`;
-  el.hudAcc.textContent = R && R.trials.length ? `명중 ${R.hits}` : '';
+  const done = R ? R.trials.length : 0, prev = R && R.trials[done - 1];
+  el.hudCount.textContent = `${done} / ${sp.n}`;
+  setPipFill(done / sp.n);
+  // 블라인드 비교에서는 기록이 다음 구간의 조준에 영향을 주지 않게 시간을 보여 주지 않는다
+  el.hudAcc.textContent = !prev ? '' : `명중 ${R.hits}` + (S.comparison ? '' : prev.hit ? ` · ${(prev.time / 1000).toFixed(2)}초` : ' · 놓침');
 }
+// 지금 라운드 칸을 진행한 만큼 채운다
+function setPipFill(k) { const li = el.hudPips.children[S.round]; if (li) li.style.setProperty('--fill', clamp(k, 0, 1).toFixed(3)); }
 let hitTimer = 0;
-function flashHit() {
+function flashShot(kind) {
   if (G.sim) return;
-  el.crosshair.classList.remove('hit'); void el.crosshair.offsetWidth; el.crosshair.classList.add('hit');
-  clearTimeout(hitTimer); hitTimer = setTimeout(() => el.crosshair.classList.remove('hit'), 200);
+  const c = el.crosshair.classList;
+  c.remove('hit', 'miss'); void el.crosshair.offsetWidth; c.add(kind);
+  clearTimeout(hitTimer); hitTimer = setTimeout(() => c.remove('hit', 'miss'), 200);
 }
 
 const NOTE_WORD = { ok: '정상 범위', over: '지나침', under: '못 미침', few: '움직임 부족', fps: '화면 지연', direction: '쏠림 엇갈림', moving: '이동 과제' };
@@ -2126,23 +2167,30 @@ function clickText(h) {
 }
 function showCard() {
   const g = S.game, sp = S.rounds[S.round], last = S.hist[S.hist.length - 1];
+  const next = `<h3>${sp.name}</h3><p class="stat">${sp.desc}</p>`;
   let html = '';
   if (last) {
-    const pos = 50 + clamp(last.bias / 0.25, -1, 1) * 50;
-    const z0 = 50 + benchmark.band[0] / 0.25 * 50, zw = (benchmark.band[1] - benchmark.band[0]) / 0.25 * 50, ct = clickText(last);
+    const ct = clickText(last).split(' · ').slice(1).join(' · ');   // 첫 클릭 명중 수는 위의 칸에 이미 있다
     html += `<p class="eyebrow">라운드 ${last.round + 1} 끝 · ${last.name}</p>
-      <p class="stat">명중 ${last.hits} / ${last.n}${last.hits ? ` · 평균 ${(last.avgTime / 1000).toFixed(2)}초` : ''}</p>
+      <div class="tiles"><div><b>${last.hits}<i>/${last.n}</i></b><small>명중</small></div><div><b>${last.firstHits}<i>/${last.n}</i></b><small>첫 클릭 명중</small></div><div><b>${last.hits ? (last.avgTime / 1000).toFixed(2) : '-'}<i>초</i></b><small>평균 시간</small></div></div>
+      ${last.movingOnly ? '' : biasMeter(last.note === 'few' ? null : last.bias)}
+      <p class="say">${biasText(last)}</p>
       ${ct ? `<p class="stat">${ct}</p>` : ''}
-      <div class="meter"><div class="track"><span class="zone" style="left:${z0.toFixed(1)}%;width:${zw.toFixed(1)}%"></span>${last.note === 'few' ? '' : `<span class="dot" style="left:${pos.toFixed(1)}%"></span>`}</div><div class="ends"><span>못 미침</span><span>정확</span><span>지나침</span></div><p class="legend">색칠한 구간이 최종 판정의 허용 범위입니다 (${BAND_TEXT})</p></div>
-      <p>${biasText(last)}</p>
-      <p class="change">측정 감도 ${fmtSens(g, last.sens)}</p>
-      <div class="next"><p class="eyebrow">다음 · 라운드 ${S.round + 1} / ${S.rounds.length}</p><h3>${sp.name}</h3><p class="stat">${sp.desc}</p></div>`;
+      <div class="next"><p class="eyebrow">다음 · 라운드 ${S.round + 1} / ${S.rounds.length} · 표적 ${sp.n}개</p>${next}</div>`;
   } else {
-    html += `<p class="eyebrow">${g.name} · ${g.arenaName}</p><h3>라운드 1 / ${S.rounds.length} · ${sp.name}</h3>
-      <p class="stat">${sp.desc}</p><p class="stat">표적 ${sp.n}개가 하나씩 나옵니다. 시작 감도 ${fmtSens(g, S.sens)}</p>`;
+    html += `<p class="eyebrow">${g.name} · ${g.arenaName}</p>${next}
+      <div class="tiles"><div><b>${S.round + 1}<i>/${S.rounds.length}</i></b><small>라운드</small></div><div><b>${sp.n}</b><small>표적</small></div><div><b>${fmtSens(g, S.sens)}</b><small>시작 감도</small></div></div>`;
   }
   html += '<p class="go">마우스 왼쪽 단추를 누르면 시작합니다</p>';
   el.card.innerHTML = html; el.card.hidden = false;
+}
+
+// 첫 움직임 쏠림 눈금. 가운데가 정확이고, 색칠한 구간이 최종 판정의 허용 범위다. interval 은 결과의 95% 추정 구간
+function biasMeter(bias, interval = null) {
+  const R = 0.4, at = v => 50 + clamp(v / R, -1, 1) * 50, [b0, b1] = benchmark.band;
+  const span = (cls, lo, hi) => `<span class="${cls}" style="left:${at(lo).toFixed(1)}%;width:${(at(hi) - at(lo)).toFixed(1)}%"></span>`;
+  return `<div class="meter"><div class="track">${span('zone', b0, b1)}${interval ? span('ci', interval[0], interval[1]) : ''}${Number.isFinite(bias) ? `<span class="dot" style="left:${at(bias).toFixed(1)}%"></span>` : ''}</div>
+    <div class="ends"><span>못 미침</span><span>정확</span><span>지나침</span></div><p class="legend">색칠한 구간이 최종 판정의 허용 범위입니다 (${BAND_TEXT})</p></div>`;
 }
 
 // ── 결과 화면 ──
@@ -2171,6 +2219,7 @@ function updateDecision(session) {
 function renderDecision() {
   const g = S.game, start = S.cross?.start ?? S.startSens, d = S.decision;
   $('decisionStatus').textContent = d.status;
+  $('decisionStatus').dataset.s = d.status === '변경 권장' ? 'change' : d.status === '유지' ? 'keep' : 'lack';
   $('decisionValue').textContent = fmtSens(g, d.value);
   $('decisionReason').textContent = d.reason;
   $('decisionCm').textContent = cm360(g, d.value, S.dpi).toFixed(1) + ' cm';
@@ -2178,6 +2227,7 @@ function renderDecision() {
   $('decisionChange').textContent = fmtPct((d.value / start - 1) * 100, 1);
   $('btnCompare').hidden = $('btnCross').hidden = S.candidate == null || !!S.blind;
   if (S.cross) $('btnCross').hidden = true;
+  $('nextStep').hidden = $('btnCompare').hidden;
   $('btnTrackFromResult').textContent = '트래킹 연습 · 감도 ' + fmtSens(g, d.value);
   const slider = $('decisionSlider');
   if (slider) slider.textContent = g.uiDec != null && g.uiDec < g.dec
@@ -2250,21 +2300,27 @@ function showResult() {
       <p class="sub" id="decisionReason"></p><small id="decisionSlider"></small></div>
       <div class="kpis"><div><small>한 바퀴(360°) 거리</small><b id="decisionCm"></b></div>
       <div><small>DPI × 감도</small><b id="decisionEdpi"></b></div><div><small>시작 감도 대비</small><b id="decisionChange"></b></div></div></div>
-    <h3 class="sec">판정 근거</h3><p>${evidenceLine}</p>
+    <div class="nextstep" id="nextStep"><div><b>다음 단계: 두 감도를 가리고 비교하기</b>
+      <p>같은 표적 ${4 * benchmark.blindRules.targets}개로 시작 감도와 후보를 번갈아 써 봅니다. 후보가 두 번 모두 앞서면 변경을 권합니다.</p></div>
+      <button class="primary" type="button" id="btnCompare">블라인드 비교 시작</button>
+      <button class="ghost" type="button" id="btnCross">후보로 8라운드 더 재기</button></div>
+    <h3 class="sec">판정 근거</h3>
+    ${biasMeter(ev.mean, ev.interval)}
     <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
+    <p class="fine">${evidenceLine}</p>
     <p class="fine">${rangeText(cm360(g, start, dpi))}${S.candidate == null ? '' : ' 최근에 감도나 마우스를 바꿨다면 손이 적응하는 동안 쏠림이 크게 나옵니다. 며칠 쓴 설정에서 잰 결과일 때 후보를 비교하세요.'}</p>
-    <button class="primary" type="button" id="btnCompare">두 감도를 블라인드 비교 · ${4 * benchmark.blindRules.targets}개 표적</button>
-    <button class="ghost" type="button" id="btnCross">후보 감도로 8라운드 교차 확인</button>
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
-    <h3 class="sec">8방향 첫 조준 기록</h3>
-    <label>측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label>
-    <div id="directionTable" class="tbl"></div>
+    <div class="sec-row"><h3 class="sec">8방향 첫 조준</h3>
+    <label class="pick">측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label></div>
+    <div class="compass"><div id="directionChart"></div><div id="directionTable" class="tbl"></div></div>
     <p class="fine">정지 표적의 첫 조준 오차 중앙값을 표시합니다. 양수는 지나침, 음수는 못 미침입니다. 방향별 중앙값은 유효 움직임 3개부터 표시합니다.</p>
-    <div id="aimDash"></div><div class="viz" id="viz"></div>
+    <div id="aimDash"></div>
     <h3 class="sec">라운드별 기록</h3><div class="tbl"><table><thead><tr><th>라운드</th><th>쓴 감도</th><th>명중</th><th>첫 클릭 명중</th><th>첫 움직임</th><th>관찰</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="viz" id="viz"></div>
     ${runsHtml}
     ${g.custom ? '' : '<h3 class="sec">같은 회전 거리의 다른 게임 설정</h3><div class="conv" id="decisionConversions"></div>'}
-    <div class="actions"><button class="ghost" id="btnAgain" type="button">이 감도로 한 번 더</button><button class="ghost" id="btnTrackFromResult" type="button">트래킹 연습</button><button class="ghost" id="btnBack" type="button">게임 다시 고르기</button></div>${recHtml}`;
+    ${recHtml}
+    <div class="actions"><button class="ghost" id="btnAgain" type="button">이 감도로 한 번 더</button><button class="ghost" id="btnTrackFromResult" type="button">트래킹 연습</button><button class="ghost" id="btnBack" type="button">처음 화면으로</button></div>`;
   if (run) {
     $('btnRecSave').addEventListener('click', () => {
       recSaveWhenReady($('recMsg'), '저장하지 못했습니다. 브라우저의 다운로드 설정을 확인해 주세요.');
@@ -2280,7 +2336,9 @@ function showResult() {
   const directionRound = $('directionRound');
   const drawDirections = () => {
     const trials = directionRound.value === '' ? aimSummary.allTrials : H[Number(directionRound.value)].trials;
-    const rows = benchmark.directionProfile(trials).map(d => `<tr><td>${d.name}</td><td>${d.targets}</td><td>${d.targets ? d.firstHits + ' / ' + d.targets : '—'}</td><td>${d.n}</td><td>${d.median == null ? '자료 부족' : fmtPct(d.median * 100, 1)}</td></tr>`).join('');
+    const profile = benchmark.directionProfile(trials);
+    $('directionChart').innerHTML = directionCompass(profile);
+    const rows = profile.map(d => `<tr><td>${d.name}</td><td>${d.targets}</td><td>${d.targets ? d.firstHits + ' / ' + d.targets : '—'}</td><td>${d.n}</td><td>${d.median == null ? '자료 부족' : fmtPct(d.median * 100, 1)}</td></tr>`).join('');
     $('directionTable').innerHTML = `<table><thead><tr><th>표적 방향</th><th>표적 수</th><th>첫 클릭 명중</th><th>유효 움직임</th><th>첫 조준 오차</th></tr></thead><tbody>${rows}</tbody></table>`;
   };
   directionRound.addEventListener('change', drawDirections);
@@ -2309,6 +2367,24 @@ function showResult() {
     box.innerHTML = '<span>기록을 지웠습니다</span>';
   });
   el.result.hidden = false; el.result.scrollTop = 0;
+}
+
+// 방향마다 표적 자리(점선 원)를 기준으로 첫 조준이 어디서 멈췄는지 그린다. 표에 같은 값이 있어 그림은 보조로만 쓴다
+function directionCompass(profile) {
+  const W = 310, C = W / 2, R = 84, LIM = 0.4, [lo, hi] = benchmark.band;
+  const ring = (r, extra) => `<circle cx="${C}" cy="${C}" r="${r.toFixed(1)}" fill="none" ${extra}/>`;
+  const marks = profile.map((d, i) => {
+    const a = i * Math.PI / 4, ux = Math.cos(a), uy = -Math.sin(a), at = r => `${(C + ux * r).toFixed(1)} ${(C + uy * r).toFixed(1)}`;
+    const spoke = `<path d="M${at(12)} L${at(R)}" stroke="var(--grid)" stroke-width="1"/>`;
+    const label = `<text x="${(C + ux * 137).toFixed(1)}" y="${(C + uy * 137 + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${d.median == null ? '–' : fmtPct(d.median * 100, 0)}</text>`;
+    if (d.median == null) return spoke + label;
+    const end = R * (1 + clamp(d.median, -LIM, LIM)), color = d.median > hi ? 'var(--over)' : d.median < lo ? 'var(--under)' : 'var(--text-primary)';
+    return `${spoke}<g><title>${d.name}: ${fmtPct(d.median * 100, 1)} (움직임 ${d.n}개)</title><path d="M${at(R)} L${at(end)}" stroke="${color}" stroke-width="4"/><circle cx="${(C + ux * end).toFixed(1)}" cy="${(C + uy * end).toFixed(1)}" r="5" fill="${color}" stroke="var(--surface-1)" stroke-width="2"/></g>${label}`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${W}" role="img" aria-label="8방향 첫 조준 오차. 자세한 값은 옆의 표에 있습니다.">
+    ${ring(R * (1 + (lo + hi) / 2), `stroke="var(--band)" stroke-width="${(R * (hi - lo)).toFixed(1)}"`)}${ring(R, 'stroke="rgba(255,255,255,.45)" stroke-dasharray="2 4"')}
+    <path d="M${C - 5} ${C}h10M${C} ${C - 5}v10" stroke="var(--text-secondary)" stroke-width="1.5"/>${marks}</svg>
+    <div class="dash-legend"><span><i style="background:var(--over)"></i>지나침</span><span><i style="background:var(--under)"></i>못 미침</span><span><i style="background:var(--text-primary)"></i>허용 범위 안</span></div>`;
 }
 
 function firstClickTotals(rounds) {
@@ -2388,7 +2464,7 @@ function buildHitMapPanel(H, sum) {
   const rEarlyPx = clamp(eMean * R1, 8, 108).toFixed(1), rLatePx = clamp(lMean * R1, 8, 108).toFixed(1);
   const dotsSvg = pts.map(p => {
     const cx = (C + p.px * R1).toFixed(1), cy = (C + p.py * R1).toFixed(1);
-    const col = p.isLate ? (p.hit ? '#35ffb0' : '#ffb020') : (p.hit ? '#338ced' : '#ff6b6b');
+    const col = p.isLate ? (p.hit ? '#1baf7a' : '#c98500') : (p.hit ? '#338ced' : '#ff6b6b');
     const op = p.isLate ? '0.92' : '0.58';
     const r = p.isLate ? '3.5' : '2.8';
     return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" fill-opacity="${op}" stroke="#0b0e13" stroke-width="0.8"><title>${p.round}R (${p.name}) · 중심 오차 ${Math.round(p.rRatio * 100)}%</title></circle>`;
@@ -2400,12 +2476,12 @@ function buildHitMapPanel(H, sum) {
     <p class="cap">과녁 중심 기준 첫 클릭 탄착점입니다. (위=지나침, 아래=못 미침, 좌우=옆 오차)</p>
     <svg viewBox="0 0 ${S} ${S}" style="max-width:235px;margin:4px auto;display:block" role="img" aria-label="과녁 첫 클릭 탄착군 분포도">
       <circle cx="${C}" cy="${C}" r="${(R1 * 1.42).toFixed(1)}" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.12)" stroke-dasharray="3 3"/>
-      <circle cx="${C}" cy="${C}" r="${R1}" fill="rgba(53,255,176,.05)" stroke="rgba(255,255,255,.28)" stroke-width="1.3"/>
-      <circle cx="${C}" cy="${C}" r="${(R1 * 0.5).toFixed(1)}" fill="rgba(255,176,32,.07)" stroke="rgba(255,176,32,.35)" stroke-dasharray="2 2"/>
+      <circle cx="${C}" cy="${C}" r="${R1}" fill="rgba(27,175,122,.05)" stroke="rgba(255,255,255,.28)" stroke-width="1.3"/>
+      <circle cx="${C}" cy="${C}" r="${(R1 * 0.5).toFixed(1)}" fill="rgba(201,133,0,.07)" stroke="rgba(201,133,0,.35)" stroke-dasharray="2 2"/>
       <line x1="${C}" y1="12" x2="${C}" y2="${S - 12}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
       <line x1="12" y1="${C}" x2="${S - 12}" y2="${C}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
       ${eN ? `<circle cx="${C}" cy="${C}" r="${rEarlyPx}" fill="none" stroke="#338ced" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.8"/>` : ''}
-      ${lN ? `<circle cx="${C}" cy="${C}" r="${rLatePx}" fill="none" stroke="#35ffb0" stroke-width="1.8" opacity="0.9"/>` : ''}
+      ${lN ? `<circle cx="${C}" cy="${C}" r="${rLatePx}" fill="none" stroke="#1baf7a" stroke-width="1.8" opacity="0.9"/>` : ''}
       ${dotsSvg}
       <text x="${C}" y="22" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">지나침 (+)</text>
       <text x="${C}" y="${S - 14}" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">못 미침 (−)</text>
@@ -2413,7 +2489,7 @@ function buildHitMapPanel(H, sum) {
     </svg>
     <div class="dash-legend" style="justify-content:center">
       <span><i style="background:#338ced"></i>초반(1~4R) 평균 ${eN ? Math.round(eMean * 100) + '%' : '자료 없음'}</span>
-      <span><i style="background:#35ffb0"></i>후반(5~8R) 평균 ${lN ? Math.round(lMean * 100) + '%' : '자료 없음'}</span>
+      <span><i style="background:#1baf7a"></i>후반(5~8R) 평균 ${lN ? Math.round(lMean * 100) + '%' : '자료 없음'}</span>
     </div>
     <p class="fine" style="margin-top:8px;text-align:center">
       정중앙(반지름 50% 안) 명중: 초반 <b>${eBullPct}%</b> → 후반 <b>${lBullPct}%</b>
@@ -2423,9 +2499,9 @@ function buildHitMapPanel(H, sum) {
 
 function buildDistancePanel(H, sum) {
   const buckets = [
-    { id: 'micro', name: '근거리 · 미세 과녁 (<10°)', test: t => !t.moving && t.D0 < 10, color: '#35ffb0', list: [] },
+    { id: 'micro', name: '근거리 · 미세 과녁 (<10°)', test: t => !t.moving && t.D0 < 10, color: '#1baf7a', list: [] },
     { id: 'mid', name: '중거리 · 표준 플릭 (10°~24°)', test: t => !t.moving && t.D0 >= 10 && t.D0 < 24, color: '#338ced', list: [] },
-    { id: 'wide', name: '원거리 · 넓은 플릭 (≥24°)', test: t => !t.moving && t.D0 >= 24, color: '#ffb020', list: [] },
+    { id: 'wide', name: '원거리 · 넓은 플릭 (≥24°)', test: t => !t.moving && t.D0 >= 24, color: '#c98500', list: [] },
     { id: 'move', name: '움직이는 과녁 (트래킹·리드)', test: t => !!t.moving, color: '#ff5a9d', list: [] },
   ];
   for (const t of sum.allTrials) {
@@ -2497,31 +2573,31 @@ function renderAimDashboard(box, g, H, sameRuns, sum) {
       </div>
       <div class="dash-cards">
         <div class="dash-card">
-          <small>종합 에임 점수 (초반→후반)</small>
+          <small>에임 점수 (후반)</small>
           <div class="val"><b>${sum.lateScore}점</b>${badgeScore}</div>
           <div class="sub-cmp">초반(1~3R) ${sum.earlyScore}점 → 후반(6~8R) ${sum.lateScore}점</div>
         </div>
         <div class="dash-card">
-          <small>첫 클릭 명중률 (초탄 정확도)</small>
+          <small>첫 클릭 명중률</small>
           <div class="val"><b>${sum.lateFirstRate}%</b>${badgeFirst}</div>
           <div class="sub-cmp">초반 ${sum.earlyFirstRate}% → 후반 ${sum.lateFirstRate}% (전체 ${sum.totFirstHits}/${sum.totN})</div>
         </div>
         <div class="dash-card">
-          <small>과녁 제압 시간 (명중 속도)</small>
+          <small>명중까지 걸린 시간</small>
           <div class="val"><b>${sum.lateTime ? (sum.lateTime / 1000).toFixed(2) + '초' : '-'}</b>${badgeTime}</div>
           <div class="sub-cmp">초반 ${sum.earlyTime}ms → 후반 ${sum.lateTime}ms (평균 ${sum.totalTime}ms)</div>
         </div>
         <div class="dash-card">
-          <small>탄착 중심 오차 (낮을수록 정중앙)</small>
+          <small>중심 오차 (낮을수록 좋음)</small>
           <div class="val"><b>${Math.round(sum.lateOff)}%</b>${badgeOff}</div>
           <div class="sub-cmp">초반 반지름의 ${Math.round(sum.earlyOff)}% → 후반 ${Math.round(sum.lateOff)}%</div>
         </div>
       </div>
-      <div class="dash-tabs" role="tablist" aria-label="에임 상승 그래프 선택">
-        <button type="button" class="dash-tab" data-tab="score" role="tab" aria-selected="true">1. 에임 점수 · 초탄 명중률 상승</button>
-        <button type="button" class="dash-tab" data-tab="speed" role="tab" aria-selected="false">2. 사격 속도 · 반응 시간 단축</button>
-        <button type="button" class="dash-tab" data-tab="precision" role="tab" aria-selected="false">3. 과녁 중심 정밀도 · 첫 움직임 수렴</button>
-        <button type="button" class="dash-tab" data-tab="history" role="tab" aria-selected="false">4. 구간별 · 회차별 누적 성장 (${sameRuns.length}판)</button>
+      <div class="dash-tabs" role="tablist" aria-label="그래프 선택">
+        <button type="button" class="dash-tab" data-tab="score" role="tab" aria-selected="true">점수와 명중률</button>
+        <button type="button" class="dash-tab" data-tab="speed" role="tab" aria-selected="false">속도와 반응</button>
+        <button type="button" class="dash-tab" data-tab="precision" role="tab" aria-selected="false">중심 정밀도</button>
+        <button type="button" class="dash-tab" data-tab="history" role="tab" aria-selected="false">기록 추이 (${sameRuns.length}판)</button>
       </div>
       <div class="dash-viz" id="aimChartBox"></div>
       <div class="dash-grid">
@@ -2548,8 +2624,8 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
   let pts = [], series = [], band = null;
 
   if (tab === 'score') {
-    title = '라운드별 에임 종합 점수 & 첫 클릭 명중률 상승 곡선';
-    cap = '라운드가 진행되며 감도가 맞춰질수록 에임 점수(초록 실선)와 첫 클릭 명중률(파란 선)이 어떻게 오르는지 보여 줍니다.';
+    title = '라운드별 에임 점수와 첫 클릭 명중률';
+    cap = '8라운드 모두 같은 감도입니다. 라운드마다 과제가 달라 오르내림이 곧 실력이나 감도의 변화는 아닙니다.';
     yUnit = ''; lo = 0; hi = 100; stepY = 25;
     pts = H.map(h => ({
       label: `${h.round + 1}R`,
@@ -2558,12 +2634,12 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>에임 종합 점수: ${h.aimScore ?? 50}점 (처리량 ${h.tp ? h.tp.toFixed(2) : 0} bits/s)</span><span>첫 클릭 명중률: ${h.firstRate ?? 0}% (${h.firstHits}/${h.n})</span><span>쓴 감도: ${fmtExact(g, h.sens)} · 평균 ${(h.avgTime / 1000).toFixed(2)}초</span>`,
     }));
     series = [
-      { key: 's1', name: '에임 종합 점수 (0~100점)', color: '#35ffb0', fill: 'rgba(53,255,176,.10)', trend: true },
+      { key: 's1', name: '에임 종합 점수 (0~100점)', color: '#1baf7a', fill: 'rgba(27,175,122,.10)', trend: true },
       { key: 's2', name: '첫 클릭 명중률 (%)', color: '#338ced' },
     ];
   } else if (tab === 'speed') {
-    title = '라운드별 과녁 제압 시간 · 출발 반응 · 1차 플릭 시간 (ms)';
-    cap = '과녁 등장 후 명중까지 걸린 총 시간(주황색)과 1차 플릭 도착(하늘색), 첫 출발 반응 시간(초록색)입니다. 낮을수록 빠릅니다.';
+    title = '라운드별 명중 시간, 출발 반응, 1차 플릭 (ms)';
+    cap = '과녁 등장 후 명중까지 걸린 총 시간(주황색)과 1차 플릭 도착(파란색), 첫 출발 반응 시간(초록색)입니다. 낮을수록 빠릅니다.';
     const maxT = Math.max(600, ...H.map(h => h.avgTime || 0));
     stepY = maxT > 1200 ? 400 : maxT > 800 ? 250 : 200;
     lo = 0; hi = Math.ceil((maxT * 1.12) / stepY) * stepY; yUnit = 'ms';
@@ -2577,12 +2653,12 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       };
     });
     series = [
-      { key: 's1', name: '총 과녁 제압 시간 (ms)', color: '#ffb020', fill: 'rgba(255,176,32,.08)', trend: true },
-      { key: 's2', name: '출발 + 1차 플릭 완료 (ms)', color: '#2ee6d6' },
-      { key: 's3', name: '첫 출발 반응 시간 (ms)', color: '#35ffb0' },
+      { key: 's1', name: '총 과녁 제압 시간 (ms)', color: '#c98500', fill: 'rgba(201,133,0,.08)', trend: true },
+      { key: 's2', name: '출발 + 1차 플릭 완료 (ms)', color: '#338ced' },
+      { key: 's3', name: '첫 출발 반응 시간 (ms)', color: '#1baf7a' },
     ];
   } else if (tab === 'precision') {
-    title = '라운드별 과녁 중심 탄착 오차 & 첫 움직임 오차 수렴 (%)';
+    title = '라운드별 첫 클릭 중심 오차와 첫 움직임 오차 (%)';
     cap = '첫 클릭이 과녁 중심에서 떨어진 비율(초록, 100% 이하 명중·낮을수록 정중앙)과 첫 움직임 거리 오차의 크기(분홍)입니다. 최종 판정의 허용 범위는 ' + BAND_TEXT + '입니다.';
     const maxP = Math.max(90, ...H.map(h => Math.max((h.clickOff || 0) * 100, Math.abs(h.bias || 0) * 100)));
     stepY = maxP > 120 ? 40 : 25;
@@ -2598,12 +2674,12 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       };
     });
     series = [
-      { key: 's1', name: '첫 클릭 과녁 중심 거리 (반지름 대비 %)', color: '#35ffb0', fill: 'rgba(53,255,176,.08)', trend: true },
+      { key: 's1', name: '첫 클릭 과녁 중심 거리 (반지름 대비 %)', color: '#1baf7a', fill: 'rgba(27,175,122,.08)', trend: true },
       { key: 's2', name: '첫 움직임 거리 오차 크기 (|쏠림| %)', color: '#ff5a9d' },
     ];
   } else {
     if (sameRuns.length >= 2) {
-      title = `회차별 누적 에임 성장 추이 (${sameRuns.length}판 연속 기록)`;
+      title = `회차별 에임 점수와 첫 클릭 명중률 (${sameRuns.length}판)`;
       cap = '같은 게임과 DPI로 측정한 에임 점수(초록)와 첫 클릭 명중률(파랑)입니다.';
       yUnit = ''; lo = 0; hi = 100; stepY = 25;
       pts = sameRuns.map((r, idx) => {
@@ -2623,18 +2699,18 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
         cap += ' 6.6판부터 첫 클릭 명중률에 클릭하지 않은 표적도 포함합니다. 명중률과 이를 반영한 에임 점수는 집계 기준이 같은 회차끼리만 선으로 잇습니다.';
       }
       series = [
-        { key: 's1', name: '회차별 에임 점수 (0~100점)', color: '#35ffb0', fill: 'rgba(53,255,176,.10)', trend: true },
+        { key: 's1', name: '회차별 에임 점수 (0~100점)', color: '#1baf7a', fill: 'rgba(27,175,122,.10)', trend: true },
         { key: 's2', name: '회차별 첫 클릭 명중률 (%)', color: '#338ced' },
       ];
     } else {
-      title = '구간별 에임 성장 단계 (1~2R 초반 → 3~4R 중반 → 5~6R 심화 → 7~8R 완성)';
-      cap = '이번 판을 4단계 구간으로 나누어 에임 점수(초록)와 초탄 명중률(파랑), 정중앙 밀집도(노랑)의 상승 폭을 비교합니다.';
+      title = '이번 판의 구간별 기록';
+      cap = '두 라운드씩 묶은 에임 점수(초록), 첫 클릭 명중률(파랑), 중심 정밀도(노랑)입니다. 두 판 이상 재면 회차별 추이로 바뀝니다.';
       yUnit = ''; lo = 0; hi = 100; stepY = 25;
       const stages = [
-        { label: '1~2R 초기 적응', list: H.slice(0, 2) },
-        { label: '3~4R 플릭 보정', list: H.slice(2, 4) },
-        { label: '5~6R 이동·미세', list: H.slice(4, 6) },
-        { label: '7~8R 최종 완성', list: H.slice(6, 8) },
+        { label: '1~2R', list: H.slice(0, 2) },
+        { label: '3~4R', list: H.slice(2, 4) },
+        { label: '5~6R', list: H.slice(4, 6) },
+        { label: '7~8R', list: H.slice(6, 8) },
       ].filter(s => s.list.length > 0);
       pts = stages.map(s => {
         const sc = Math.round(s.list.reduce((a, h) => a + (h.aimScore ?? 50), 0) / s.list.length);
@@ -2647,9 +2723,9 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
         };
       });
       series = [
-        { key: 's1', name: '구간 에임 종합 점수', color: '#35ffb0', fill: 'rgba(53,255,176,.10)', trend: true },
+        { key: 's1', name: '구간 에임 종합 점수', color: '#1baf7a', fill: 'rgba(27,175,122,.10)', trend: true },
         { key: 's2', name: '첫 클릭 명중률 (%)', color: '#338ced' },
-        { key: 's3', name: '탄착 중심 정밀도 지수', color: '#ffb020' },
+        { key: 's3', name: '탄착 중심 정밀도 지수', color: '#c98500' },
       ];
     }
   }
@@ -2663,7 +2739,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     const v = lo + stepY * i, y = Y(v).toFixed(1);
     grid += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 8}" y="${y}" dy="4" text-anchor="end" font-size="11.5" fill="var(--text-secondary)">${v}${yUnit}</text>`;
   }
-  const bandSvg = band ? `<rect x="${L}" y="${Y(band.y1).toFixed(1)}" width="${W - L - Rm}" height="${Math.max(2, Y(band.y0) - Y(band.y1)).toFixed(1)}" fill="rgba(53,255,176,.09)"/>` : '';
+  const bandSvg = band ? `<rect x="${L}" y="${Y(band.y1).toFixed(1)}" width="${W - L - Rm}" height="${Math.max(2, Y(band.y0) - Y(band.y1)).toFixed(1)}" fill="rgba(27,175,122,.09)"/>` : '';
   const xl = pts.map((p, i) => `<text x="${X(i).toFixed(1)}" y="${HT - 10}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${p.label}</text>`).join('');
 
   let pathsSvg = '';
@@ -2705,12 +2781,12 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     if (!Number.isFinite(p[s0.key])) return '';
     if (pts.length > 5 && i !== 0 && i !== pts.length - 1 && i !== Math.floor(pts.length / 2)) return '';
     const yv = Y(p[s0.key]), up = yv > T + 20;
-    return `<text x="${X(i).toFixed(1)}" y="${(yv + (up ? -10 : 19)).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${s0.color}">${p[s0.key]}${yUnit}</text>`;
+    return `<text x="${X(i).toFixed(1)}" y="${(yv + (up ? -10 : 19)).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text-primary)">${p[s0.key]}${yUnit}</text>`;
   }).join('');
   const stepW = (W - L - Rm) / Math.max(1, pts.length - 1);
   const hits = pts.map((p, i) => `<rect data-i="${i}" x="${(X(i) - stepW / 2).toFixed(1)}" y="${T - 10}" width="${stepW.toFixed(1)}" height="${HT - T - B + 20}" fill="transparent"/>`).join('');
   const legendHtml = series.map(s => `<span><i style="background:${s.color}"></i>${s.name}${s.trend ? ' (점선은 추세선)' : ''}</span>`).join('')
-    + (band ? `<span><i style="background:rgba(53,255,176,.35);border-radius:2px"></i>${band.label}</span>` : '');
+    + (band ? `<span><i style="background:rgba(27,175,122,.35);border-radius:2px"></i>${band.label}</span>` : '');
 
   box.innerHTML = `
     <h4>${title}</h4>
@@ -2964,7 +3040,7 @@ function boot() {
     simulate, state: () => ({ phase: G.phase, prev: G.prev, locked: G.locked, rawInput: G.rawInput, inScale: G.inScale, arena: arena && arena.id, meshes: arena ? arena.group.children.length : 0, S,
       q: { mode: Q.mode, lv: Q.lv, want: Q.want, hz: Q.hz, gpu: Q.gpu, soft: Q.soft, lost: Q.lost, frozen: Q.frozen, pr: renderer.getPixelRatio(), shadow: !!(arena && arena.sun && arena.sun.castShadow) },
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
-    games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
+    viewShifted: () => !!(camera.view && camera.view.enabled), games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
     G, Q, QL, setQuality, resize, pauseRun, addMouse, fire, tick, env: envParts, REC, recStore, recExport, recSave, recSub,
     startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
   };
