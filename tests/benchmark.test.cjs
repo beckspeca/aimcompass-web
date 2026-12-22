@@ -168,3 +168,17 @@ test('정지 표적 적중 20개와 라운드당 유효 움직임 7개의 경계
   last.trials[1].primary = null;
   assert.equal(assessBaseline([round(1, 0.25), last]).status, '데이터 부족');
 });
+
+test('후보가 20~80 cm 구간을 벗어나거나 더 멀어지면 비교하지 않는다', () => {
+  const { withinStudyRange, rangeNote, studyRange } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+  assert.deepEqual([studyRange.min, studyRange.max], [20, 80]);
+  assert.deepEqual([rangeNote(19.9), rangeNote(20), rangeNote(80), rangeNote(80.1)], ['fast', 'inside', 'inside', 'slow']);
+  assert.equal(withinStudyRange(40, 44), true);    // 구간 안에서 이동
+  assert.equal(withinStudyRange(21, 19.5), false); // 안에서 밖으로
+  assert.equal(withinStudyRange(78, 82), false);
+  assert.equal(withinStudyRange(18, 19), true);    // 밖에서 구간 쪽으로
+  assert.equal(withinStudyRange(18, 17), false);   // 밖에서 더 멀리
+  assert.equal(withinStudyRange(90, 86), true);
+  assert.equal(withinStudyRange(90, 95), false);
+  assert.equal(withinStudyRange(18, 21), true);
+});
