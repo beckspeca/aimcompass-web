@@ -169,7 +169,7 @@ function roundNote(st) {
   if (!st.fps || slowFrames(st)) return 'fps';
   if (st.usable < 6) return 'few';
   if (st.directionConflict || st.split) return 'direction';
-  return st.bias > TUNE.HI ? 'over' : st.bias < TUNE.LO ? 'under' : 'ok';
+  return st.bias > benchmark.band[1] ? 'over' : st.bias < benchmark.band[0] ? 'under' : 'ok';
 }
 
 // ═════════════════════════ 5. 라운드 및 세부 세팅 ═════════════════════════
@@ -734,7 +734,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.10';
+const APP_REV = '6.11';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1170,7 +1170,7 @@ function syncCfgUI(saveIt = false) {
   const rds = roundsFor(g.style, c), totN = rds.reduce((a, r) => a + r.n, 0);
   const def = isDefaultCfg(c);
   if (el.cfgBadge) el.cfgBadge.textContent = def ? '표준 기본값' : '맞춤 설정됨';
-  const tuneTxt = c.tune === 0 ? '감도 고정(에임 측정)' : c.tune === 1 ? '표준 후보 폭 (최대 5%)' : `후보 폭 가중치 ${Math.round(c.tune * 100)}%`;
+  const tuneTxt = c.tune === 0 ? '감도 고정(에임 측정)' : c.tune === 1 ? '표준 후보 폭 (최대 5%, 큰 오차는 10%)' : `후보 폭 가중치 ${Math.round(c.tune * 100)}%`;
   const styleMap = { auto: '게임 기본 배치', tactical: '수평 헤드라인', mobile: '입체·대각 기동', micro: '미세·근접 집중', flick: '넓은 플릭 집중' };
   if (el.cfgSummary) el.cfgSummary.innerHTML = `총 8라운드(과녁 <b>${totN}개</b>) · 크기 <b>${Math.round(c.size * 100)}%</b> · 거리 <b>${Math.round(c.dist * 100)}%</b> · ${styleMap[c.style] || '기본'} · <b>${tuneTxt}</b>`;
   if (G.phase === 'menu') {
@@ -2103,7 +2103,7 @@ function flashHit() {
 
 const NOTE_WORD = { ok: '정상 범위', over: '지나침', under: '못 미침', few: '움직임 부족', fps: '화면 지연', direction: '쏠림 엇갈림', moving: '이동 과제' };
 const noteWord = h => NOTE_WORD[h.note] || h.note;
-const BAND_TEXT = '7% 못 미침 ~ 2% 지나침';
+const BAND_TEXT = `${Math.round(-benchmark.band[0] * 100)}% 못 미침 ~ ${Math.round(benchmark.band[1] * 100)}% 지나침`;
 const biasWord = b => Math.abs(b) < 0.005 ? '정확' : `${b > 0 ? '지나침' : '못 미침'} ${(Math.abs(b) * 100).toFixed(1)}%`;
 function biasText(h) {
   if (h.movingOnly) return '움직이는 표적은 연습 기록에만 포함합니다.';
@@ -2121,11 +2121,11 @@ function showCard() {
   let html = '';
   if (last) {
     const pos = 50 + clamp(last.bias / 0.25, -1, 1) * 50;
-    const z0 = 50 + TUNE.LO / 0.25 * 50, zw = (TUNE.HI - TUNE.LO) / 0.25 * 50, ct = clickText(last);
+    const z0 = 50 + benchmark.band[0] / 0.25 * 50, zw = (benchmark.band[1] - benchmark.band[0]) / 0.25 * 50, ct = clickText(last);
     html += `<p class="eyebrow">라운드 ${last.round + 1} 끝 · ${last.name}</p>
       <p class="stat">명중 ${last.hits} / ${last.n}${last.hits ? ` · 평균 ${(last.avgTime / 1000).toFixed(2)}초` : ''}</p>
       ${ct ? `<p class="stat">${ct}</p>` : ''}
-      <div class="meter"><div class="track"><span class="zone" style="left:${z0.toFixed(1)}%;width:${zw.toFixed(1)}%"></span>${last.note === 'few' ? '' : `<span class="dot" style="left:${pos.toFixed(1)}%"></span>`}</div><div class="ends"><span>못 미침</span><span>정확</span><span>지나침</span></div><p class="legend">색칠한 구간이 정상 범위입니다 (${BAND_TEXT})</p></div>
+      <div class="meter"><div class="track"><span class="zone" style="left:${z0.toFixed(1)}%;width:${zw.toFixed(1)}%"></span>${last.note === 'few' ? '' : `<span class="dot" style="left:${pos.toFixed(1)}%"></span>`}</div><div class="ends"><span>못 미침</span><span>정확</span><span>지나침</span></div><p class="legend">색칠한 구간이 최종 판정의 허용 범위입니다 (${BAND_TEXT})</p></div>
       <p>${biasText(last)}</p>
       <p class="change">측정 감도 ${fmtSens(g, last.sens)}</p>
       <div class="next"><p class="eyebrow">다음 · 라운드 ${S.round + 1} / ${S.rounds.length}</p><h3>${sp.name}</h3><p class="stat">${sp.desc}</p></div>`;
@@ -2194,7 +2194,7 @@ function showResult() {
       (observed.status === '데이터 부족' ? '측정 표본이 부족했습니다.' : '조준 방향이 엇갈리거나 반대로 치우쳤습니다.') };
     S.candidate = null;
   } else if (!X && S.candidate == null && S.evidence.sign) {
-    S.evidence = { ...S.evidence, reason: cfg.tune === 0 ? '감도 고정 모드로 측정했습니다.' : '게임 설정 단위와 5% 상한 안에 비교할 다른 값이 없습니다.' };
+    S.evidence = { ...S.evidence, reason: cfg.tune === 0 ? '감도 고정 모드로 측정했습니다.' : `게임 설정 단위와 ${Math.round(benchmark.capFor(S.evidence.mean) * 100)}% 상한 안에 비교할 다른 값이 없습니다.` };
   }
   const start = X?.start ?? S.startSens;
   const my = (saved.games || {})[g.id] || {};
@@ -2570,11 +2570,11 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     ];
   } else if (tab === 'precision') {
     title = '라운드별 과녁 중심 탄착 오차 & 첫 움직임 오차 수렴 (%)';
-    cap = '첫 클릭이 과녁 중심에서 떨어진 비율(초록, 100% 이하 명중·낮을수록 정중앙)과 첫 움직임 거리 오차(분홍, 0~7% 정상 범위)입니다.';
+    cap = '첫 클릭이 과녁 중심에서 떨어진 비율(초록, 100% 이하 명중·낮을수록 정중앙)과 첫 움직임 거리 오차의 크기(분홍)입니다. 최종 판정의 허용 범위는 ' + BAND_TEXT + '입니다.';
     const maxP = Math.max(90, ...H.map(h => Math.max((h.clickOff || 0) * 100, Math.abs(h.bias || 0) * 100)));
     stepY = maxP > 120 ? 40 : 25;
     lo = 0; hi = Math.ceil((maxP * 1.1) / stepY) * stepY; yUnit = '%';
-    band = { y0: 0, y1: 7, label: '첫 움직임 정상 감속 범위 (0~7%)' };
+    band = { y0: 0, y1: Math.round(benchmark.band[1] * 100), label: `방향과 무관하게 허용되는 오차 크기 (0~${Math.round(benchmark.band[1] * 100)}%)` };
     pts = H.map(h => {
       const cOff = Math.round((h.clickOff || 0) * 100);
       const bAbs = +(Math.abs(h.bias || 0) * 100).toFixed(1);
@@ -2748,8 +2748,8 @@ function drawChart(box, g, H, finalSens, finalTip, finalLabel = '추천') {
   const dots = pts.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${p.final ? 6.5 : 4.5}" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`).join('');
   const lab = (i, text, anchor) => { const up = Y(pts[i].v) > T + 22; return `<text x="${X(i).toFixed(1)}" y="${(Y(pts[i].v) + (up ? -13 : 22)).toFixed(1)}" text-anchor="${anchor}" font-size="13" font-weight="700" fill="var(--text-primary)">${text}</text>`; };
   const hits = pts.map((p, i) => `<rect data-i="${i}" x="${(X(i) - (W - L - Rm) / (pts.length - 1) / 2).toFixed(1)}" y="${T - 10}" width="${((W - L - Rm) / (pts.length - 1)).toFixed(1)}" height="${HT - T - B + 20}" fill="transparent"/>`).join('');
-  box.innerHTML = `<h3>라운드별 감도 변화</h3><p class="cap">가로는 라운드, 세로는 그 라운드에 쓴 ${g.name} 감도입니다.</p>
-    <svg viewBox="0 0 ${W} ${HT}" role="img" aria-label="라운드별 감도 변화 선 그래프. 자세한 값은 아래 표에 있습니다.">
+  box.innerHTML = `<h3>측정 감도와 판정 감도</h3><p class="cap">8라운드는 같은 ${g.name} 감도로 측정합니다. 마지막 점이 판정 결과로 쓸 감도입니다.</p>
+    <svg viewBox="0 0 ${W} ${HT}" role="img" aria-label="라운드별 측정 감도와 판정 감도 선 그래프. 자세한 값은 아래 표에 있습니다.">
       ${grid}${xl}
       <line id="vizX" x1="0" x2="0" y1="${T - 6}" y2="${HT - B}" stroke="rgba(255,255,255,.28)" stroke-width="1" visibility="hidden"/>
       <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
@@ -2946,7 +2946,8 @@ function boot() {
   });
   G.last = performance.now();
   requestAnimationFrame(frame);
-  window.__aimfit = {
+  // 자동 점검용 내부 접근. 주소에 ?debug 가 있을 때만 연다.
+  if (new URLSearchParams(location.search).has('debug')) window.__aimfit = {
     simulate, state: () => ({ phase: G.phase, prev: G.prev, locked: G.locked, rawInput: G.rawInput, inScale: G.inScale, arena: arena && arena.id, meshes: arena ? arena.group.children.length : 0, S,
       q: { mode: Q.mode, lv: Q.lv, want: Q.want, hz: Q.hz, gpu: Q.gpu, soft: Q.soft, lost: Q.lost, frozen: Q.frozen, pr: renderer.getPixelRatio(), shadow: !!(arena && arena.sun && arena.sun.castShadow) },
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
