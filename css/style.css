@@ -233,11 +233,11 @@ h2 { margin: 20px 0 9px; font-size: 14px; font-weight: 700; }
 .res-head { display: grid; grid-template-columns: 1fr auto; gap: 20px 40px; align-items: end; }
 .eyebrow { margin: 0; color: var(--muted); font-size: 13.5px; }
 .sheet h2 { margin: 8px 0 0; font-size: 21px; }
-#decisionStatus { display: inline-flex; align-items: center; gap: 9px; }
-#decisionStatus::before { content: ""; width: 11px; height: 11px; background: var(--muted); }
-#decisionStatus[data-s="keep"]::before { border-radius: 50%; background: var(--ok); }
-#decisionStatus[data-s="change"]::before { background: var(--accent); transform: rotate(45deg); }
-#decisionStatus[data-s="lack"]::before { background: none; border: 2px solid var(--warn); border-radius: 50%; }
+.verdict { display: inline-flex; align-items: center; gap: 9px; }
+.verdict::before { content: ""; width: 11px; height: 11px; background: var(--muted); }
+.verdict[data-s="keep"]::before { border-radius: 50%; background: var(--ok); }
+.verdict[data-s="change"]::before { background: var(--accent); transform: rotate(45deg); }
+.verdict[data-s="lack"]::before { background: none; border: 2px solid var(--warn); border-radius: 50%; }
 .hero { display: flex; align-items: center; gap: 16px; }
 .hero .num { font: 600 88px/1 var(--num); letter-spacing: -.02em; }
 .sub { margin: 8px 0 0; color: #c3ccd4; }

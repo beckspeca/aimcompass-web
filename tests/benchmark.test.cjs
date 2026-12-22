@@ -182,3 +182,22 @@ test('후보가 20~80 cm 구간을 벗어나거나 더 멀어지면 비교하지
   assert.equal(withinStudyRange(90, 95), false);
   assert.equal(withinStudyRange(18, 21), true);
 });
+
+// 좌우 표적이 대부분인 배치: 오른쪽·왼쪽 8개씩, 대각선 둘에 3개씩
+const sideRound = (r, errOf) => ({ round: r, fps: 100, trials: [0,0,0,0,0,0,0,0,4,4,4,4,4,4,4,4,1,1,1,3,3,3].map((d, i) => trial(d, errOf(d, i))) });
+const horizontal = { horizontal: true };
+
+test('좌우 배치에서는 양쪽 절반이 모두 같은 쏠림일 때만 후보를 만든다', () => {
+  // 대각선 방향이 표를 못 채워도(3개 중 1개가 범위 안) 양쪽 절반의 쏠림이 분명하면 후보가 된다
+  const noisyDiagonals = [1, 2, 7].map(r => sideRound(r, (d, i) => d % 2 ? (i % 3 ? 0.12 : 0.02) : 0.1));
+  assert.equal(assessBaseline(noisyDiagonals).sign, 0);
+  const e = assessBaseline(noisyDiagonals, horizontal);
+  assert.equal(e.halves, 2);
+  assert.equal(e.sign, 1);
+  // 오른쪽으로 갈 때만 지나치는 손버릇은 라운드 평균이 범위를 벗어나도 감도 문제로 보지 않는다
+  const lean = [1, 2, 7].map(r => sideRound(r, d => d === 4 || d === 3 ? 0 : 0.25));
+  const one = assessBaseline(lean, horizontal);
+  assert.equal(one.halves, 1);
+  assert.equal(one.sign, 0);
+  assert.equal(assessBaseline([1, 2, 7].map(r => sideRound(r, () => 0)), horizontal).sign, 0);
+});

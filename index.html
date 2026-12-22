@@ -10,7 +10,7 @@
 <meta property="og:title" content="감도 찾기 3D · AimCompass 웹판">
 <meta property="og:description" content="8라운드 측정과 블라인드 비교로 마우스 감도를 바꿀지 판단합니다. 기록은 브라우저에만 보관합니다.">
 <meta property="og:url" content="https://beckspeca.github.io/aimcompass-web/">
-<link rel="stylesheet" href="css/style.css?v=a8a86770c9">
+<link rel="stylesheet" href="css/style.css?v=800983356d">
 </head>
 <body>
 <canvas id="view" aria-label="3D 연습장"></canvas>
@@ -199,6 +199,7 @@
       <button id="btnStart" class="primary" type="button"><b>감도 측정 시작</b><span id="startMeta"></span></button>
       <div class="dock-row">
         <button id="btnTrack" class="ghost" type="button"><b>트래킹 연습</b><span>약 1분</span></button>
+        <button id="btnLadder" class="ghost" type="button"><b>위아래 감도 비교</b><span id="ladderMeta">±10%</span></button>
         <button id="btnControl" class="ghost" type="button"><b>측정 편차 확인</b><span>같은 감도로 44개</span></button>
       </div>
     </div>
@@ -240,8 +241,9 @@
 </section>
 
 <script src="js/vendor/three.min.js"></script>
-<script src="js/benchmark.js?v=2a5a3f3a4b"></script>
+<script src="js/benchmark.js?v=45a893e949"></script>
+<script src="js/ladder.js?v=ce1e2f0de1"></script>
 <script src="js/tracking.js?v=263f4b75ee"></script>
-<script src="js/app.js?v=8397ad0654"></script>
+<script src="js/app.js?v=8efd5b5783"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 'use strict';
 // 가상 사용자로 8라운드 판정 전체를 반복해, 시작 감도가 손에 익은 감도와 어긋난 정도별로 후보가 생기는 비율을 센다.
-// 실행: node tests/pipeline-simulation.cjs [조건] [반복 수]   (조건: default, noisy, carry, overlap, cs2, apex)
+// 실행: node tests/pipeline-simulation.cjs [조건] [반복 수] [비율,비율]   (조건: default, noisy, carry, overlap, lean, cs2, r6, apex)
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 const { chromium } = require('playwright');
 
@@ -10,11 +10,12 @@ const variants = {
   noisy: { noise: 0.10, wild: 0.1 },  // 10% 흔들림, 표적 10개 중 1개는 크게 빗나감
   carry: { carry: true },             // 어떤 감도든 끝까지 적응한 손
   overlap: { overlap: 30, clickFirst: 0.3 },
-  cs2: { game: 'cs2' }, apex: { game: 'apex' },
+  lean: { lean: 0.25 },               // 오른쪽 표적에서만 25% 지나치는 손버릇
+  cs2: { game: 'cs2' }, r6: { game: 'r6' }, apex: { game: 'apex' },
 };
 const name = process.argv[2] || 'default', runs = +process.argv[3] || 200, V = variants[name];
 if (!V) { console.error('조건: ' + Object.keys(variants).join(', ')); process.exit(1); }
-const ratios = [0.7, 0.8, 0.9, 0.95, 1, 1.05, 1.1, 1.2, 1.4, 1.6];
+const ratios = process.argv[4] ? process.argv[4].split(',').map(Number) : [0.7, 0.8, 0.9, 0.95, 1, 1.05, 1.1, 1.2, 1.4, 1.6];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
 (async () => {

@@ -84,3 +84,39 @@ test('가상 사용자의 8라운드가 결과 화면까지 이어지고 화면 
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('위아래 감도 비교를 세 번 모으면 더 잘 맞는 쪽을 권하고, 모으는 동안에는 결과를 가린다', async () => {
+  const { page, problems } = await open('?debug');
+  const got = await page.evaluate(() => {
+    const out = [];
+    // 손에 익은 감도가 지금보다 조금 낮은 가상 사용자. 기록은 메모리에만 쌓인다(keep).
+    for (let i = 0; i < 8; i++) {
+      const r = window.__aimfit.simulate({ ladder: true, start: 0.46, ideal: 0.4, seed: 11 + i, keep: true });
+      out.push({ ...r.result, text: document.getElementById('resultSheet').innerText });
+      if (['change', 'keep'].includes(r.result.state)) break;
+    }
+    return out;
+  });
+  assert.ok(got.length >= 3);
+  assert.equal(got[0].state, 'collect');
+  assert.equal(got[0].value, 0.46);
+  assert.match(got[0].text, /결론이 나면 공개/);
+  assert.equal(got.at(-1).state, 'change');
+  assert.equal(got.at(-1).value, 0.414);
+  assert.match(got.at(-1).text, /변경 권장/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('한 번으로는 안 잡히는 작은 쏠림이 세 번 되풀이되면 위아래 비교를 권한다', async () => {
+  const { page, problems } = await open('?debug');
+  const got = await page.evaluate(() => [1, 2, 3].map(i => {
+    const r = window.__aimfit.simulate({ start: 0.36, ideal: 0.4, seed: 20 + i, keep: true });
+    return { candidate: r.result.candidate, sign: r.result.tendency.sign, offered: !!document.getElementById('btnLadderFromResult') };
+  }));
+  assert.deepEqual(got.map(g => g.offered), [false, false, true]);
+  assert.equal(got[2].sign, -1);
+  assert.equal(got[2].candidate, null);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

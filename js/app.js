@@ -100,6 +100,7 @@ function robustBias(items) {
 }
 
 const benchmark = createAimBenchmark(TUNE.LO, TUNE.HI);
+const ladder = createSensitivityLadder(benchmark);
 function analyzeRound(trials) {
   let hits = 0, tSum = 0, shots = 0, tp = 0, cN = 0, cHit = 0, cOff = 0, cOver = 0, cUnder = 0, cSide = 0, fN = 0, fSum = 0;
   let cCenterSum = 0, cCenterW = 0, corrSum = 0, corrW = 0, reN = 0, backN = 0, stopN = 0, hitFlyN = 0;
@@ -249,9 +250,9 @@ function roundsFor(style, cfg = DEFAULT_CFG) {
     { name: '최종 확인', desc: '같은 감도로 마지막 표적을 맞히세요. 여덟 라운드가 끝나면 비교할 후보가 있는지 확인합니다.', n: scN(14), mix: [wide, prec, mid, micro, mov, prec], timeout: tmo(3000) },
   ];
 }
+const effStyleOf = (style, cfg) => cfg && (cfg.style === 'tactical' || cfg.style === 'mobile') ? cfg.style : style;
 const boundsFor = (style, cfg = DEFAULT_CFG) => {
-  const eff = cfg && (cfg.style === 'tactical' || cfg.style === 'mobile') ? cfg.style : style;
-  return eff === 'tactical' ? { y0: -46, y1: 46, p0: -3, p1: 7 } : { y0: -46, y1: 46, p0: -4, p1: 20 };
+  return effStyleOf(style, cfg) === 'tactical' ? { y0: -46, y1: 46, p0: -3, p1: 7 } : { y0: -46, y1: 46, p0: -4, p1: 20 };
 };
 
 // ═════════════════════════ 6. 3D 화면 ═════════════════════════
@@ -761,7 +762,7 @@ let S = null;   // 진행 중인 측정
 // q: 한 줄로 이어 적은 숫자들. [0, 시각] 화면 한 장 · [1, 시각, dx, dy] 페이지가 받은 마우스 값 · [2, 시각] 클릭
 //    · [3, 시각, dx, dy] 화면 한 장 안에 묶여 들어온 마우스 값의 낱개(측정에는 안 쓰고 기록만 한다)
 //    시각은 1/100 ms 단위 정수이고, 바로 앞에 적은 시각과의 차이만 적는다.
-const APP_REV = '6.13';
+const APP_REV = '6.14';
 const REC = { ver: 6, rev: APP_REV, firstBasis: 'targets', runs: [], cal: [], keep: 8, subMax: 700000, unsaved: 0 };
 // 확인값(cal)은 저장소마다 다를 수 있어 합집합으로 합친다. 같은 DPI라도 확인한 시각(at)이 다르면 서로 다른 사건이다.
 function recMergeCal(...lists) {
@@ -1206,7 +1207,7 @@ function syncCfgUI(saveIt = false) {
     const now = performance.now();
     [[-13, 3, 1.5 * c.size], [7, 6, 1.0 * c.size], [21, 2, 1.8 * c.size]].forEach((p, i) => placeTarget(i, p[0], p[1], clamp(p[2], 0.35, 3.5), now, false));
   }
-  if (saveIt && !G.sim) { saved.cfg = c; store.save(saved); }
+  if (saveIt && !G.sim) { saved.cfg = c; store.save(saved); syncLadderButton(readInputs()); }
   return c;
 }
 
@@ -1220,6 +1221,7 @@ function buildMenu() {
   el.btnStart.addEventListener('click', () => startRun());
   el.btnTrack.addEventListener('click', () => startTrack());
   $('btnControl').addEventListener('click', () => startRun(performance.now(), { control: true }));
+  $('btnLadder').addEventListener('click', () => startRun(performance.now(), { ladder: true }));
   el.optSound.checked = saved.sound !== false; G.soundOn = el.optSound.checked;
   el.optSound.addEventListener('change', () => { G.soundOn = el.optSound.checked; saved.sound = G.soundOn; store.save(saved); });
   el.optFull.checked = saved.full !== false;
@@ -1309,10 +1311,19 @@ function readInputs() {
   return { game, dpi, sens, fov, err };
 }
 
+// 비교할 위아래 감도가 하나도 없으면(범위 끝 등) 단추를 끄고, 모으는 중이면 몇 번 모았는지 적는다
+function syncLadderButton(v) {
+  const arms = v.err ? [] : ladderValuesFor(v).slice(1).filter(x => x != null);
+  const n = v.err ? 0 : ladderSeries(saved.games?.[v.game.id]?.ladder, { sens: v.sens, dpi: v.dpi, yaw: v.game.yaw, conditions: ladderConditions(v.fov, readCfg()) }).length;
+  $('btnLadder').disabled = !arms.length;
+  $('ladderMeta').textContent = !v.err && !arms.length ? '비교할 감도 없음' : n ? `${n}번 모음 · 이어서 재기` : `±10% · 표적 ${(arms.length + 1) * 2 * benchmark.blindRules.targets || 66}개`;
+}
+
 function onInput() {
   const v = readInputs();
   el.menuError.hidden = !v.err; el.menuError.textContent = v.err;
   el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = !!v.err;
+  syncLadderButton(v);
   el.rulerMark.hidden = !!v.err;
   if (v.err) { el.derived.textContent = ''; return; }
   const cmNow = cm360(v.game, v.sens, v.dpi);
@@ -1359,9 +1370,14 @@ function startRun(now = performance.now(), opt = {}) {
   S.rec = recStart();
   if (S.rec) S.rec.cfg = cfg;
   buildArena(v.game.arena); setTargetColor(targetColorOf(v.game, cfg)); setFov(v.game, v.fov); hideTargets();
+  if (opt.ladder) {
+    if (S.rec) S.rec.kind = 'ladder';
+    startComparison(ladderValuesFor(v), { ladder: true });
+    return;
+  }
   if (opt.control) {
     if (S.rec) S.rec.kind = 'same-sensitivity';
-    startComparison([v.sens, v.sens], true);
+    startComparison([v.sens, v.sens], { control: true });
     return;
   }
   el.menu.hidden = true; el.result.hidden = true; el.pause.hidden = true;
@@ -1650,22 +1666,23 @@ function finish(now) {
 }
 
 function comparisonCard() {
-  el.card.innerHTML = `<p class="eyebrow">감도 비교 · ${S.round + 1} / 4</p>
+  const total = S.rounds.length;
+  el.card.innerHTML = `<p class="eyebrow">${S.comparison.ladder ? '위아래 감도 비교' : '감도 비교'} · ${S.round + 1} / ${total}</p>
     <h3>8방향 표적 ${S.rounds[S.round].n}개를 맞혀 주세요</h3>
-    <p class="stat">매번 조준점은 가운데에서 시작합니다. 평소 속도로 정확하게 맞히세요. 사용한 감도는 네 구간이 끝나면 공개됩니다.</p>
+    <p class="stat">매번 조준점은 가운데에서 시작합니다. 평소 속도로 정확하게 맞히세요. 사용한 감도는 ${total === 4 ? '네' : '여섯'} 구간이 모두 끝나면 공개됩니다.</p>
     <p class="go">마우스 왼쪽 단추를 누르면 시작합니다</p>`;
   el.card.hidden = false;
 }
 
-function startComparison(values, control = false) {
-  const parent = S, page = document.createDocumentFragment();
-  if (!control) page.append(...el.resultSheet.childNodes);
-  const labels = control ? ['설정 A', '설정 B'] : ['시작 감도', '비교 후보'];
+function startComparison(values, { control = false, ladder: isLadder = false } = {}) {
+  const parent = S, page = document.createDocumentFragment(), standalone = control || isLadder;
+  if (!standalone) page.append(...el.resultSheet.childNodes);
+  const labels = isLadder ? ['지금 감도', '낮은 감도', '높은 감도'] : control ? ['설정 A', '설정 B'] : ['시작 감도', '비교 후보'];
   const halfV = camera.fov / 2, halfH = Math.atan(Math.tan(halfV * RAD) * camera.aspect) / RAD;
   const distance = Math.min(12 * parent.cfg.dist, halfH * 0.65, halfV * 0.65);
-  const rounds = benchmark.comparisonPlan(values, distance, parent.cfg.size, Math.round(3000 / parent.cfg.speed));
-  S = { ...parent, rec: control ? parent.rec : null, cross: null, hist: [], R: null, round: 0, rounds, yaw: 0, pitch: 12,
-    jams: 0, fps: { n: 0, sum: 0 }, comparison: { parent, page, values, labels, control, blocks: [], badFrames: false } };
+  const rounds = (isLadder ? ladder.plan : benchmark.comparisonPlan)(values, distance, parent.cfg.size, Math.round(3000 / parent.cfg.speed));
+  S = { ...parent, rec: standalone ? parent.rec : null, cross: null, hist: [], R: null, round: 0, rounds, yaw: 0, pitch: 12,
+    jams: 0, fps: { n: 0, sum: 0 }, comparison: { parent, page, values, labels, control, ladder: isLadder, blocks: [], badFrames: false } };
   setSens(rounds[0].sens);
   hideTargets();
   el.menu.hidden = el.result.hidden = el.pause.hidden = true;
@@ -1680,7 +1697,7 @@ function endComparisonBlock(now) {
   c.blocks.push(benchmark.scoreBlock(R.spec, R.trials));
   const stats = analyzeRound(R.trials);
   if (R.trials.some(t => t.jam) || !(stats.fps >= TUNE.FPS_MIN)) c.badFrames = true;
-  if (S.rec) recRoundEnd(stats, { sens: S.sens, delta: 0, adj: 0, note: 'same-sensitivity' });
+  if (S.rec) recRoundEnd(stats, { sens: S.sens, delta: 0, adj: 0, note: c.ladder ? 'ladder' : 'same-sensitivity' });
   hideTargets(); S.R = null;
   if (S.round < S.rounds.length - 1) {
     S.round++;
@@ -1691,6 +1708,7 @@ function endComparisonBlock(now) {
   setPhase('result', now);
   if (document.pointerLockElement) document.exitPointerLock();
   el.hud.hidden = el.crosshair.hidden = el.hudHint.hidden = el.card.hidden = true;
+  if (c.ladder) { showLadderResult(c); return; }
   const blind = { ...benchmark.comparePaired(c.blocks, c.badFrames), blocks: c.blocks, values: c.values, mode: c.control ? 'AA' : 'AB', rev: APP_REV };
   let title, reason;
   if (c.control) {
@@ -1727,6 +1745,67 @@ function endComparisonBlock(now) {
     renderDecision();
     $('btnCopy').focus();
   });
+  el.result.hidden = false; el.result.scrollTop = 0;
+}
+
+// ═════════════ 위아래 감도 비교 ═════════════
+// 지금 감도와 그 10% 아래·위를 가리고 번갈아 쓴다. 같은 조건으로 잰 기록을 모아 세 번째부터 판정한다.
+function ladderValuesFor({ game, sens, dpi }) {
+  const [lo, hi] = sensLimits(game, dpi), cm = x => cm360(game, x, dpi);
+  return ladder.values(sens, game.step, game.dec, x => x >= lo && x <= hi && benchmark.withinStudyRange(cm(sens), cm(x)));
+}
+const ladderConditions = (fov, cfg) => JSON.stringify([fov, cfg.size, cfg.dist, cfg.speed, G.rawInput, inK()]);
+// 같은 감도와 조건으로 잰, 아직 결론이 나지 않은 묶음
+function ladderSeries(list, key) {
+  const same = (Array.isArray(list) ? list : []).filter(e => e && e.arms && ['sens', 'dpi', 'yaw', 'conditions'].every(k => e[k] === key[k]));
+  return same.slice(same.findLastIndex(e => e.closed) + 1);
+}
+function showLadderResult(c) {
+  const g = S.game, dpi = S.dpi, base = c.values[0], fmt = v => fmtSens(g, v);
+  const one = ladder.summarize(c.blocks, c.badFrames);
+  const key = { sens: base, dpi, yaw: g.yaw, conditions: ladderConditions(S.fov, S.cfg) };
+  const mine = (saved.games ||= {})[g.id] ||= {};
+  const before = ladderSeries(mine.ladder, key), entry = { at: Date.now(), ...key, values: c.values, arms: one.arms };
+  const series = one.status === 'ok' ? [...before, entry] : before;
+  const sum = ladder.combine(series), { minSessions, maxSessions } = ladder.rules;
+  const closed = one.status === 'ok' && (sum.state === 'change' || sum.state === 'keep');
+  const value = sum.state === 'change' && one.status === 'ok' ? c.values[sum.winner] : base;
+  if (closed) entry.closed = sum.state;
+  if (!S.synthetic && one.status === 'ok') {
+    mine.ladder = [...(mine.ladder || []), entry].slice(-24);
+    mine.sens = value; store.save(saved);
+  }
+  recFinish({ blind: { mode: 'ABC', status: one.status, blocks: c.blocks, values: c.values, sum, rev: APP_REV }, rec: value === base ? null : value, set: value, confirmed: value !== base });
+  let status, reason;
+  if (one.status !== 'ok') {
+    status = '데이터 부족';
+    reason = one.status === '화면 지연' ? '측정 중 화면이 끊겨 이번 기록은 모으지 않습니다.' : `각 구간에서 ${benchmark.blindRules.targets}개 중 ${benchmark.blindRules.minHits}개 이상 맞혀야 합니다. 이번 기록은 모으지 않습니다.`;
+  } else if (sum.state === 'change') {
+    status = '변경 권장';
+    reason = `${sum.sessions}번 모은 결과 ${c.labels[sum.winner]}(${fmt(value)})에서 같은 표적을 평균 ${(sum.arms[sum.winner].gain * 100).toFixed(1)}% 빨리 맞혔습니다. 바꾼 뒤 며칠 써 보고 새 감도에서 다시 비교하세요.`;
+  } else if (sum.state === 'keep') {
+    status = '유지';
+    reason = `${sum.sessions}번 모은 결과 위아래 어느 쪽도 지금 감도보다 뚜렷하게 빠르지 않습니다.`;
+  } else {
+    status = '유지'; const left = Math.max(1, minSessions - sum.sessions);
+    reason = sum.state === 'collect' ? `지금까지 ${sum.sessions}번 모았습니다. ${left}번 더 재면 판정합니다. 하루에 몰아서 하기보다 다른 날에 나눠서 재세요.`
+      : `${sum.sessions}번 모았지만 아직 차이가 뚜렷하지 않습니다. 최대 ${maxSessions}번까지 더 모으면 결론이 납니다.`;
+  }
+  S.ladderResult = { status, value, state: sum.state, sessions: sum.sessions, session: one.status };
+  // 모으는 중에는 평균 차이를 미리 보여 주지 않는다. 어느 쪽이 앞서는지 알면 다음 측정이 가려지지 않는다.
+  const gain = i => closed && sum.arms[i] ? `${fmtPct(sum.arms[i].gain * 100, 1)} (${fmtPct(sum.arms[i].low * 100, 1)} ~ ${fmtPct(sum.arms[i].high * 100, 1)})` : null;
+  const rows = [1, 0, 2].filter(i => c.values[i] != null).map(i => `<tr><td>${c.labels[i]}</td><td>${fmt(c.values[i])}</td><td>${cm360(g, c.values[i], dpi).toFixed(1)} cm</td><td>${i === 0 ? '기준' : gain(i) ?? '결론이 나면 공개'}</td></tr>`).join('');
+  el.resultSheet.innerHTML = `<div class="res-head"><div><p class="eyebrow">${g.name} · ${dpi} DPI · 위아래 감도 비교</p>
+      <h2 id="ladderStatus" class="verdict" data-s="${status === '변경 권장' ? 'change' : status === '유지' ? 'keep' : 'lack'}">${status}</h2><div class="hero"><span class="num">${fmt(value)}</span></div><p class="sub">${reason}</p></div>
+      <div class="kpis"><div><small>모은 측정</small><b>${sum.sessions} / ${closed ? sum.sessions : sum.sessions < minSessions ? minSessions : maxSessions}번</b></div>
+      <div><small>한 바퀴(360°) 거리</small><b>${cm360(g, value, dpi).toFixed(1)} cm</b></div></div></div>
+    <h3 class="sec">비교한 감도</h3>
+    <div class="tbl"><table><thead><tr><th>설정</th><th>감도</th><th>한 바퀴 거리</th><th>단축한 시간 (95% 구간)</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="fine">첫 조준의 쏠림은 손이 감도에 적응하면 사라집니다. 그래서 이 비교는 같은 표적 ${2 * benchmark.blindRules.targets}개를 각 감도로 맞히는 데 걸린 시간을 봅니다. 손에 익은 지금 감도가 유리한 비교이므로, 다른 감도가 앞서면 바꿔 볼 근거가 됩니다.
+    ${c.values.includes(null) ? '한쪽 감도는 잴 수 있는 범위나 연구에서 성과가 고르게 좋았던 구간을 벗어나 뺐습니다.' : ''}</p>
+    <div class="actions"><button id="btnLadderAgain" class="${closed ? 'ghost' : 'primary'}" type="button">한 번 더 비교</button><button id="btnLadderBack" class="${closed ? 'primary' : 'ghost'}" type="button">처음으로</button></div>`;
+  $('btnLadderAgain').addEventListener('click', () => { el.inSens.value = value; onInput(); startRun(performance.now(), { ladder: true }); });
+  $('btnLadderBack').addEventListener('click', () => { toMenu(); el.inSens.value = value; onInput(); });
   el.result.hidden = false; el.result.scrollTop = 0;
 }
 
@@ -2244,7 +2323,7 @@ function renderDecision() {
 
 function showResult() {
   const g = S.game, dpi = S.dpi, H = S.hist, cfg = S.cfg, X = S.cross;
-  const observed = benchmark.assessBaseline(H);
+  const observed = benchmark.assessBaseline(H, { horizontal: effStyleOf(g.style, cfg) === 'tactical' });
   S.evidence = X?.evidence ?? observed;
   S.candidate = X?.candidate ?? benchmark.candidateValue(S.startSens, S.evidence, cfg.tune, g.step, g.dec, sensLimits(g, dpi));
   if (X && (observed.status === '데이터 부족' || observed.conflict || observed.sign === -X.evidence.sign)) {
@@ -2268,9 +2347,11 @@ function showResult() {
     aimScore: aimSummary.lateScore, totalScore: aimSummary.totalScore,
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
+    bias: !X && observed.interval ? +observed.mean.toFixed(4) : null,
   }].slice(-8);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
   const comparable = same.filter(r => r.conditions === conditions);
+  S.tendency = X ? { n: 0, sign: 0 } : ladder.tendency(comparable.filter(r => r.sens === S.startSens && Number.isFinite(r.bias)).map(r => r.bias), [TUNE.LO, TUNE.HI]);
 
   const runsHtml = `<h3 class="sec">최근 측정 · ${g.name}, ${dpi} DPI</h3>
     <div class="runs">${same.slice(0,-1).map(r => `<span>${fmtSens(g, r.chosen ?? r.sens)} · ${['변경 권장','유지','데이터 부족'].includes(r.status) ? r.status : '이전 판 측정'}</span>`).join('')}
@@ -2296,7 +2377,7 @@ function showResult() {
   const rows = H.map(h => `<tr><td>${h.round+1}. ${h.name}</td><td>${fmtSens(g, h.sens)}</td><td>${h.hits} / ${h.n}</td><td>${h.firstHits} / ${h.n}</td><td>${h.usable ? biasWord(h.bias) : '—'}</td><td>${noteWord(h)}</td></tr>`).join('');
   el.resultSheet.innerHTML = `
     <div class="res-head"><div><p class="eyebrow">${g.name} · ${dpi} DPI · ${X ? '후보 추가 측정' : '8라운드 측정'}</p>
-      <h2 id="decisionStatus"></h2><div class="hero"><span class="num" id="decisionValue"></span><button type="button" class="ghost sm" id="btnCopy">복사</button></div>
+      <h2 id="decisionStatus" class="verdict"></h2><div class="hero"><span class="num" id="decisionValue"></span><button type="button" class="ghost sm" id="btnCopy">복사</button></div>
       <p class="sub" id="decisionReason"></p><small id="decisionSlider"></small></div>
       <div class="kpis"><div><small>한 바퀴(360°) 거리</small><b id="decisionCm"></b></div>
       <div><small>DPI × 감도</small><b id="decisionEdpi"></b></div><div><small>시작 감도 대비</small><b id="decisionChange"></b></div></div></div>
@@ -2304,6 +2385,9 @@ function showResult() {
       <p>같은 표적 ${4 * benchmark.blindRules.targets}개로 시작 감도와 후보를 번갈아 써 봅니다. 후보가 두 번 모두 앞서면 변경을 권합니다.</p></div>
       <button class="primary" type="button" id="btnCompare">블라인드 비교 시작</button>
       <button class="ghost" type="button" id="btnCross">후보로 8라운드 더 재기</button></div>
+    ${S.candidate == null && S.tendency.sign ? `<div class="nextstep" id="nextLadder"><div><b>작은 ${S.tendency.sign > 0 ? '지나침' : '못 미침'}이 ${S.tendency.n}번 되풀이됐습니다</b>
+      <p>같은 감도로 잰 ${S.tendency.n}번의 평균은 ${fmtPct(S.tendency.mean * 100, 1)}입니다. 한 번으로는 판정하기 어려운 크기라, 위아래 감도를 가리고 비교해 ${S.tendency.sign > 0 ? '낮은' : '높은'} 감도가 더 빠른지 확인해 보세요.</p></div>
+      <button class="primary" type="button" id="btnLadderFromResult">위아래 감도 비교</button></div>` : ''}
     <h3 class="sec">판정 근거</h3>
     ${biasMeter(ev.mean, ev.interval)}
     <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
@@ -2357,6 +2441,7 @@ function showResult() {
     catch { b.textContent = '숫자를 직접 복사해 주세요'; }
   });
   $('btnAgain').addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(); });
+  $('btnLadderFromResult')?.addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(performance.now(), { ladder: true }); });
   $('btnBack').addEventListener('click', () => { const v = S.decision.value; toMenu(); el.inSens.value = v; onInput(); });
   $('btnTrackFromResult').addEventListener('click', () => startTrack({ keep: true, sens: S.decision.value }));
   const clr = $('btnClearRuns');
@@ -2864,6 +2949,7 @@ function drawChart(box, g, H, finalSens, finalTip, finalLabel = '추천') {
 // natural: 첫 움직임이 원래 못 미치는 정도(손버릇), noise: 표적마다 흔들리는 정도
 // carry: 새 감도에 계속 적응해 가는 사용자(adaptMax 1이면 어떤 감도든 끝까지 적응), 없으면 라운드마다 절반까지만 적응
 // overlap: 첫 움직임이 끝나기 몇 ms 전에 고치는 움직임이 겹쳐 시작되는지, clickFirst: 첫 움직임 끝에 바로 쏘는 비율
+// lean: 오른쪽 표적에서만 첫 움직임이 더 나가는 비율 (감도와 무관한 손버릇)
 // wild: 엉뚱하게 움직이는 표적의 비율, drift: 앞 표적을 쏜 직후 손이 밀리는 각도, frame: 화면 한 장의 시간(ms)
 function simulate(o = {}) {
   const base = gameById(o.game || 'valorant'), ideal = o.ideal || base.sens, start0 = o.start || ideal * 1.6;
@@ -2910,7 +2996,7 @@ function simulate(o = {}) {
   const once = (start, cross) => {
     selectGame(base.id); el.inDpi.value = o.dpi || 800; el.inSens.value = start; onInput();
     G.last = t;
-    startRun(t, { ...(cross ? { cross } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
+    startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
     if (G.phase !== 'ready') throw new Error('시작하지 못했습니다: ' + el.menuError.textContent);
     // 손이 실제로 느끼는 감도: 마우스가 보낸 값 1당 도는 각도 (브라우저가 곱한 배율과 보정을 모두 거친 값)
     const felt = () => Math.log(S.k * OS * inK());
@@ -2936,6 +3022,7 @@ function simulate(o = {}) {
       let dy = wrap180(tr.ty - S.yaw), dp = tr.tp - S.pitch;
       const D = Math.hypot(dy * Math.cos(S.pitch * RAD), dp);
       let gain = Math.exp(kCur - kExp) * (1 + natural) * (1 + gauss() * noise);
+      if (o.lean && dy > 0) gain *= 1 + o.lean;   // 오른쪽으로 갈 때만 지나치는 손버릇
       if (o.wild && rnd() < o.wild) gain *= rnd() < 0.5 ? 0.55 : 1.45;
       const a = gauss() * 0.02, dur = Math.round(110 + 45 * Math.log2(D / (2 * tr.rad) + 1));
       const p1 = { at: 0, dur, yaw: (dy * Math.cos(a) - dp * Math.sin(a)) * gain, pitch: (dy * Math.sin(a) + dp * Math.cos(a)) * gain };
@@ -2975,7 +3062,7 @@ function simulate(o = {}) {
       }
     }
     const m = Math.max(1, trk.n - trk.miss);
-    const result = G.phase === 'result' ? { ...S.decision, candidate: S.candidate, evidence: S.evidence } : null;
+    const result = G.phase !== 'result' ? null : S.ladderResult ? S.ladderResult : { ...S.decision, candidate: S.candidate, evidence: S.evidence, tendency: S.tendency };
     return {
       result,
       phase: G.phase, game: base.id, start: +(+start).toFixed(4), ideal, final: +S.sens.toFixed(4), ratio: +(S.sens / ideal).toFixed(3), vsStart: +(S.sens / start).toFixed(3),
@@ -3000,7 +3087,7 @@ function boot() {
   if (!window.THREE) { document.body.innerHTML = '<p style="padding:40px">3D 화면을 불러오지 못했습니다. 파일을 다시 받아 열어 주세요.</p>'; return; }
   try { initEngine(); } catch (e) {
     $('menu').querySelector('.lead').textContent = '이 브라우저에서 3D 화면(WebGL)을 켤 수 없습니다. 크롬이나 엣지의 하드웨어 가속 설정을 확인해 주세요.';
-    el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = true; return;
+    el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = $('btnLadder').disabled = true; return;
   }
   buildMenu();
   document.addEventListener('pointerlockchange', onLockChange);
