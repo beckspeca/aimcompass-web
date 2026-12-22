@@ -313,3 +313,26 @@ test('결과마다 쉬운 말의 판정과 다음에 할 일이 하나씩 나오
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('방향별 정확도 그래프가 표와 같은 값을 그리고, 표적이 적은 방향은 비워 둔다', async () => {
+  const { page, problems } = await open('?debug');
+  await page.evaluate(() => window.__aimcompass.simulate({ game: 'apex', start: 1.5, ideal: 1.5, seed: 4, noise: 0.12, clickFirst: 0.6 }));
+  assert.equal(await page.locator('#radarChart').isVisible(), true);
+  const read = () => page.evaluate(() => ({
+    rows: [...document.querySelectorAll('#radarTable tbody tr')].map(r => [...r.children].map(c => c.textContent)),
+    labels: [...document.querySelectorAll('#radarChart text[font-weight="700"]')].map(t => t.textContent),
+    // 첫 클릭 명중 도형의 꼭짓점까지의 거리로 그린 값을 되짚는다
+    drawn: (document.querySelector('#radarChart [data-series="2"]')?.getAttribute('d').match(/[\d.]+ [\d.]+/g) || []).map(p => { const [x, y] = p.split(' '); return Math.round(Math.hypot(x - 230, y - 200) / 1.38); }) }));
+  const all = await read(), shown = all.rows.filter(r => r[2] !== '—');
+  assert.equal(all.rows.length, 8);
+  assert.ok(shown.some(r => r[2] !== '100%'), JSON.stringify(all.rows));
+  assert.deepEqual(all.drawn.map(v => v + '%'), shown.map(r => r[2]));
+  assert.deepEqual(all.labels, all.rows.map(r => r[2] === '—' ? '자료 부족' : r[2]));
+  await page.selectOption('#directionRound', '1');
+  const one = await read();
+  assert.ok(one.rows.some(r => +r[1] < 3 && r[2] === '—'));
+  await page.hover('#radarChart path[data-i="0"]');
+  assert.match(await page.locator('#radarChart .tip').innerText(), /오른쪽 · 표적 \d+개/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

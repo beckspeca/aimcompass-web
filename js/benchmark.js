@@ -16,7 +16,7 @@ export function createAimBenchmark(lowBias, highBias) {
   const sector = (x, y) => (Math.round(Math.atan2(y, x) * 4 / Math.PI) + 8) % 8;
 
   function directionProfile(trials) {
-    const groups = directions.map(name => ({ name, targets: 0, firstHits: 0, errors: [] }));
+    const groups = directions.map(name => ({ name, targets: 0, hits: 0, firstHits: 0, errors: [] }));
     for (const trial of trials) {
       if (trial.moving || trial.jam) continue;
       const m = trial.primary;
@@ -24,10 +24,11 @@ export function createAimBenchmark(lowBias, highBias) {
       if (index == null || !groups[index]) continue;
       const g = groups[index];
       g.targets++;
+      if (trial.hit) g.hits++;
       if (trial.click && trial.click.d <= trial.rad) g.firstHits++;
       if (m && m.D >= Math.max(2, 2.5 * trial.rad) && Number.isFinite(m.err)) g.errors.push(m.err / m.D);
     }
-    return groups.map(({ name, targets, firstHits, errors }) => {
+    return groups.map(({ name, targets, hits, firstHits, errors }) => {
       const n = errors.length;
       errors.sort((a, b) => a - b);
       const median = n >= 3 ? (errors[Math.floor((n - 1) / 2)] + errors[Math.floor(n / 2)]) / 2 : null;
@@ -35,7 +36,9 @@ export function createAimBenchmark(lowBias, highBias) {
       const votes = Math.max(3, Math.ceil(n * 0.75));
       const sign = errors.filter(e => e > highBias + 0.02).length >= votes ? 1
         : errors.filter(e => e < lowBias - 0.02).length >= votes ? -1 : 0;
-      return { name, targets, firstHits, n, median, sign };
+      // 첫 조준 정확도: 표적까지 거리에서 첫 움직임의 오차를 뺀 비율의 평균. 표적 자리에 멈추면 1
+      const accuracy = n >= 3 ? errors.reduce((s, e) => s + 1 - Math.min(1, Math.abs(e)), 0) / n : null;
+      return { name, targets, hits, firstHits, n, median, sign, accuracy };
     });
   }
 

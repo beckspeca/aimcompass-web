@@ -262,6 +262,9 @@ h2 { margin: 20px 0 9px; font-size: 14px; font-weight: 700; }
 .nextstep button { width: auto; padding: 11px 16px; font-size: 14.5px; white-space: nowrap; }
 .sheet h3.sec { margin: 34px 0 10px; font-size: 17px; }
 .sec-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
+.radar { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 28px; align-items: center; }
+.radar .dash-legend { justify-content: center; }
+.radar p { margin: 0 0 10px; }
 .compass { display: grid; grid-template-columns: 290px 1fr; gap: 28px; align-items: center; }
 .compass svg { display: block; width: 100%; max-width: 290px; margin: 0 auto; }
 .compass text { font-family: var(--num); font-size: 13px; }
@@ -351,7 +354,7 @@ body.lowfx #pause, body.lowfx #calib, body.lowfx #practiceBox { backdrop-filter:
   .panel-body { padding: 20px 16px 16px; }
   .dock { padding: 10px 16px 14px; }
   .cfg-foot { align-items: flex-start; }
-  .res-head, .compass, .dash-grid, .hist-pair, .nextstep { grid-template-columns: 1fr; }
+  .res-head, .compass, .radar, .dash-grid, .hist-pair, .nextstep { grid-template-columns: 1fr; }
   .nextstep button { width: 100%; }
   .dash-cards { grid-template-columns: 1fr 1fr; }
   .dash-card:nth-child(odd) { padding-left: 0; border-left: 0; }
