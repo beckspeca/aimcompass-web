@@ -6,10 +6,10 @@ import { TUNE, benchmark, sensLimits, rangeText } from './analysis.js';
 import { DEFAULT_CFG, normCfg, isDefaultCfg, makeCrosshairUrl, roundsFor, targetColorOf } from './rounds.js';
 import { Q, setQuality, setFov, setTargetColor, placeTarget, setPhase } from './engine.js';
 import { buildArena } from './arenas.js';
-import { G, setS, APP_REV, el, store, saved } from './state.js';
+import { G, setS, APP_REV, el, store, saved, adoptSaved } from './state.js';
 import { recStore, syncMenuRec, recSaveWhenReady } from './record.js';
 import { startRun } from './run.js';
-import { ladderValuesFor, ladderConditions, ladderSeries } from './ladder-run.js';
+import { ladderChoice } from './ladder-run.js';
 import { startTrack } from './tracking-run.js';
 import { fsEl, fsOk, enterFull, exitFull, requestLock } from './input.js';
 import { CAL, openCalib, calibFix, closeCalib } from './calib.js';
@@ -117,6 +117,7 @@ export function buildMenu() {
   syncCfgUI(false);
   { const v = document.getElementById('verRev'); if (v) v.textContent = APP_REV; }
   recStore.load();
+  window.addEventListener('storage', e => { if (e.key === 'aimfit.v1' && e.newValue && adoptSaved(e.newValue) && G.phase === 'menu') onInput(); });
 }
 
 // 한 바퀴 거리 눈금자: 배로 늘어날 때마다 같은 간격이 되게 로그 눈금을 쓴다
@@ -169,10 +170,11 @@ export function readInputs() {
 
 // 비교할 위아래 감도가 하나도 없으면(범위 끝 등) 단추를 끄고, 모으는 중이면 몇 번 모았는지 적는다
 function syncLadderButton(v) {
-  const arms = v.err ? [] : ladderValuesFor(v).slice(1).filter(x => x != null);
-  const n = v.err ? 0 : ladderSeries(saved.games?.[v.game.id]?.ladder, { sens: v.sens, dpi: v.dpi, yaw: v.game.yaw, conditions: ladderConditions(v.fov, readCfg()) }).length;
+  const pick = v.err ? null : ladderChoice(v, readCfg()), arms = pick ? pick.values.slice(1).filter(x => x != null) : [], n = pick ? pick.series.length : 0;
   $('btnLadder').disabled = !arms.length;
-  $('ladderMeta').textContent = !v.err && !arms.length ? '비교할 감도 없음' : n ? `${n}번 모음 · 이어서 재기` : `±10% · 표적 ${(arms.length + 1) * 2 * benchmark.blindRules.targets || 66}개`;
+  $('ladderName').textContent = pick?.wide ? '넓은 감도 비교' : '위아래 감도 비교';
+  $('ladderMeta').textContent = pick && !arms.length ? '비교할 감도 없음'
+    : n ? `${n}번 모음 · ${new Date(pick.series[n - 1].at).toDateString() === new Date().toDateString() ? '오늘 쟀음' : '이어서 재기'}` : `±10% · 표적 ${(arms.length + 1) * 2 * benchmark.blindRules.targets || 66}개`;
 }
 
 export function onInput() {

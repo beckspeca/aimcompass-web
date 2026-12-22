@@ -12,7 +12,7 @@ const base = { at: num, sens: num, dpi: num, yaw: num };
 const FIELDS = {
   runs: { ...base, rev: str, firstBasis: str, note: str, conditions: str, status: oneOf('변경 권장', '유지', '데이터 부족'), cross: bool, confirmed: bool, chosen: num, aimScore: num, totalScore: num,
     firstRate: num, firstHits: num, n: num, avgTime: num, clickOff: num, tp: num, bias: num },
-  ladder: { ...base, conditions: str, closed: oneOf('change', 'keep'), chosen: num },
+  ladder: { ...base, conditions: str, closed: oneOf('change', 'keep'), chosen: num, wide: bool },
   noise: { ...base, conditions: str },
   track: { ...base, fov: num, rad: num, inputScale: num, raw: bool, on: num, off: num, lag: num, gain: num },
   practice: { ...base, drill: str, cfg: str, sec: num, n: num, first: num, ms: num },

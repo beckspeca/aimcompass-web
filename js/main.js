@@ -16,6 +16,7 @@ import { summarizeAimRun } from './dashboard.js';
 import { simulate } from './simulate.js';
 import { startPractice } from './practice.js';
 import { showHistory } from './history.js';
+import { wideValuesFor } from './ladder-run.js';
 import { drawShare } from './share.js';
 
 function boot() {
@@ -63,7 +64,7 @@ function boot() {
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
     viewShifted: () => !!(camera.view && camera.view.enabled), games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
     G, Q, QL, setQuality, resize, pauseRun, addMouse, fire, tick, env: envParts, REC, recStore, recExport, recSave, recSub,
-    startPractice, showHistory, drawShare, startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
+    startPractice, showHistory, wideValuesFor, drawShare, startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
   };
 }
 boot();

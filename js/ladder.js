@@ -1,7 +1,7 @@
 // 위아래 감도 비교: 지금 감도와 그 10% 아래·위를 가리고 번갈아 쓴 기록을 여러 번 모아 판정한다.
 // 첫 움직임의 쏠림은 손이 감도에 적응하면 사라지므로, 여기서는 쏠림이 아니라 같은 표적을 맞히는 데 걸린 시간을 본다.
 export function createSensitivityLadder({ buildTargets, blindRules }) {
-  const rules = Object.freeze({ step: 0.10, minSessions: 3, maxSessions: 8, minGain: 0.03, critical: 2.5, firstLoss: 0.06, clamp: 0.7 });
+  const rules = Object.freeze({ step: 0.10, minSessions: 3, maxSessions: 8, minGain: 0.03, critical: 2.5, firstLoss: 0.06, clamp: 0.7, maxExcess: 0.35 });
 
   // [지금, 아래, 위]. 게임이 받지 못하거나 잴 수 없는 값은 allowed 가 걸러 null 로 남긴다.
   function values(start, step, decimals, allowed) {
@@ -10,6 +10,15 @@ export function createSensitivityLadder({ buildTargets, blindRules }) {
       return Math.abs(v / start - 1) >= rules.step / 2 && Math.abs(v / start - 1) <= rules.step * 1.5 && allowed(v) ? v : null;
     };
     return [start, at(1 - rules.step), at(1 + rules.step)];
+  }
+
+  // 8라운드에서 크게 치우친 경우의 [지금, 가까운 쪽, 먼 쪽]. excess 는 첫 움직임이 허용 범위의 가운데에서 벗어난 비율이다.
+  // 손이 이미 일부 적응했으면 보이는 쏠림이 실제 어긋남보다 작다. 그래서 쏠림을 그대로 되돌린 값과 두 번 되돌린 값을 함께 본다.
+  function wideValues(start, excess, step, decimals, allowed) {
+    const e = Math.max(-rules.maxExcess, Math.min(rules.maxExcess, excess));
+    const at = ratio => { const v = +(Math.round(start * ratio / step) * step).toFixed(decimals); return Math.abs(v / start - 1) >= rules.step / 2 && allowed(v) ? v : null; };
+    const near = at(1 / (1 + e)), far = at(1 / (1 + e) ** 2);
+    return [start, near, far === near ? null : far];
   }
 
   // 무작위 순서로 한 번씩 쓴 뒤 그 순서를 뒤집어 한 번 더 쓴다. 뒤로 갈수록 빨라지거나 지치는 영향이 서로 지워진다.
@@ -141,5 +150,5 @@ export function createSensitivityLadder({ buildTargets, blindRules }) {
     return { n, mean, sign: mean - t * se > high ? 1 : mean + t * se < low ? -1 : 0 };
   }
 
-  return { rules, values, plan, summarize, control, spread, power, combine, tendency };
+  return { rules, values, wideValues, plan, summarize, control, spread, power, combine, tendency };
 }

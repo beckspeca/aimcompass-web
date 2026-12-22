@@ -18,6 +18,15 @@ test('위아래 값은 게임 단위로 반올림하고, 쓸 수 없거나 차�
   assert.deepEqual([...ladder.values(6, 1, 0, () => true)], [6, null, null]);
 });
 
+test('넓은 비교는 쏠림을 한 번, 두 번 되돌린 감도를 쓰고, 지금과 너무 가깝거나 쓸 수 없는 쪽은 뺀다', () => {
+  const at = (...a) => [...ladder.wideValues(...a)];
+  assert.deepEqual(at(0.6, 0.25, 0.001, 3, () => true), [0.6, 0.48, 0.384]);
+  assert.deepEqual(at(0.3, -0.2, 0.001, 3, () => true), [0.3, 0.375, 0.469]);
+  assert.deepEqual(at(0.6, 0.25, 0.001, 3, v => v > 0.4), [0.6, 0.48, null]);
+  assert.deepEqual(at(0.6, 0.03, 0.001, 3, () => true), [0.6, null, 0.566]);
+  assert.deepEqual(at(0.6, 9, 0.001, 3, () => true), at(0.6, ladder.rules.maxExcess, 0.001, 3, () => true));
+});
+
 test('세 감도를 한 번씩 쓴 뒤 순서를 뒤집고, 같은 반복에서는 같은 표적을 쓴다', () => {
   for (const seed of [1, 2, 3, 4]) {
     const plan = ladder.plan(list, 12, 1, 3000, randomFrom(seed)), slots = Array.from(plan, p => p.slot);

@@ -228,3 +228,57 @@ test('위아래 비교의 진행과 내 흔들림을 기록 추이에서 보고,
   assert.deepEqual(problems, []);
   await other.context().close(); await page.close();
 });
+
+test('후보가 블라인드 비교에서 확인되지 않으면 넓은 비교로 이어지고, 다른 날에도 처음 화면에서 이어서 모은다', async () => {
+  const { page, problems } = await open('?debug');
+  await fakeLock(page);
+  await page.evaluate(() => { document.getElementById('optFull').checked = false; });
+  const first = await page.evaluate(() => {
+    const out = window.__aimcompass.simulate({ start: 0.6, ideal: 0.4, seed: 5, compare: true });
+    return { winner: out.blind.winner, status: out.result.status, mean: out.result.evidence.mean, text: document.getElementById('resultSheet').innerText };
+  });
+  assert.equal(first.winner, '우열 보류');
+  assert.equal(first.status, '유지');
+  assert.match(first.text, /더 넓은 폭으로 비교하기/);
+  // 8라운드 결과로 돌아가도 같은 안내가 있고, 누르면 쏠림을 되돌린 두 감도로 시작한다
+  await page.click('#btnComparisonBack');
+  await page.click('#nextWide [data-wide]');
+  const plan = await page.evaluate(() => { const { S } = window.__aimcompass.state(); return { values: S.comparison.values, wide: S.comparison.wide, card: document.getElementById('card').innerText }; });
+  assert.equal(plan.wide, true);
+  assert.equal(plan.values[0], 0.6);
+  assert.ok(plan.values[1] < 0.55 && plan.values[2] < plan.values[1], String(plan.values));
+  assert.match(plan.card, /넓은 감도 비교 · 1 \/ 6/);
+  assert.doesNotMatch(plan.card, /0\.[3-6]/);
+
+  const after = await page.evaluate(values => {
+    const D = window.__aimcompass, inputs = v => { const box = document.getElementById('inSens'); box.value = v; box.dispatchEvent(new Event('input')); };
+    document.exitPointerLock(); D.toMenu();
+    D.simulate({ ladder: true, values, start: 0.6, ideal: 0.4, seed: 1, keep: true });
+    D.toMenu(); inputs(0.6);
+    const menu = document.getElementById('btnLadder').innerText;
+    const next = [2, 3].map(seed => { const r = D.simulate({ ladder: true, start: 0.6, ideal: 0.4, seed, keep: true }); return r.result; });   // 값을 넘기지 않아도 이어진다
+    const text = document.getElementById('resultSheet').innerText;
+    D.toMenu(); inputs(0.6);
+    return { menu, next, text, closed: document.getElementById('btnLadder').innerText };
+  }, plan.values);
+  assert.match(after.menu, /넓은 감도 비교\s*1번 모음/);
+  assert.equal(after.next[1].state, 'change');
+  assert.ok(plan.values.includes(after.next[1].value) && after.next[1].value !== 0.6);
+  assert.match(after.text, /변경 권장/);
+  assert.match(after.closed, /위아래 감도 비교\s*±10%/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('창을 두 개 열어 두고 번갈아 저장해도 서로의 기록을 지우지 않는다', async () => {
+  const context = await browser.newContext(), a = await context.newPage(), b = await context.newPage();
+  for (const p of [a, b]) { await p.goto(base + '?debug'); await p.waitForSelector('#games button'); }
+  const shot = p => p.evaluate(() => { const D = window.__aimcompass; D.startPractice({ drill: 'prec', len: 60 }); });
+  await a.evaluate(() => { const d = JSON.parse(localStorage.getItem('aimfit.v1') || '{}'); d.practice = { cs2: [{ at: 1, drill: 'prec', sens: 1, dpi: 800, yaw: 0.022, cfg: 'x', sec: 60, n: 20, first: 50, ms: 700 }] }; localStorage.setItem('aimfit.v1', JSON.stringify(d)); });
+  await b.waitForTimeout(300);
+  await shot(b);   // 연습을 시작하면 고른 과제를 저장한다
+  const left = await b.evaluate(() => JSON.parse(localStorage.getItem('aimfit.v1')));
+  assert.equal(left.practiceOpt.drill, 'prec');
+  assert.equal(left.practice.cs2.length, 1);
+  await context.close();
+});

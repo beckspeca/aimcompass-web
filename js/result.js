@@ -13,6 +13,7 @@ import { startTrack } from './tracking-run.js';
 import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
 import { summarizeAimRun, renderAimDashboard, drawChart } from './dashboard.js';
+import { wideValuesFor } from './ladder-run.js';
 import { bindShare } from './share.js';
 import { KEEP } from './backup.js';
 
@@ -28,13 +29,32 @@ export function updateDecision(session) {
     else { Object.assign(session.rec.end, summary, { again: d.value }); recStore.save(true); }
   }
   if (!session.synthetic && session.historyEntry) {
-    Object.assign(session.historyEntry, { status: d.status, chosen: d.value, confirmed });
-    const my = saved.games[session.game.id];
+    const my = (saved.games ||= {})[session.game.id] ||= {};
+    // 그사이 다른 창의 저장 내용을 받아 왔으면 같은 측정의 새 사본을 고친다
+    const entry = my.runs?.find(r => r.at === session.historyEntry.at) ?? session.historyEntry;
+    Object.assign(entry, { status: d.status, chosen: d.value, confirmed });
     my.sens = d.value;
     if (confirmed) my.last = { sens: d.value, cm: +cm360(session.game, d.value, session.dpi).toFixed(1), at: Date.now() };
     store.save(saved);
   }
   return d;
+}
+
+// 후보가 블라인드 비교에서 확인되지 않았을 때의 다음 단계. 10% 안쪽의 후보로는 크게 어긋난 감도의 시간 차이가 거의 나지 않으므로
+// 쏠림을 되돌린 두 감도를 지금 감도와 가리고 비교하고, 위아래 비교와 같은 기준으로 여러 번 모아 판정한다.
+const wideFor = s => s.cross || s.candidate == null || !Number.isFinite(s.evidence?.mean) ? null : wideValuesFor({ game: s.game, sens: s.startSens, dpi: s.dpi }, s.evidence.mean);
+export function wideOffer(s) {
+  if (!wideFor(s)) return '';
+  return `<div class="nextstep"><div><b>다음 단계: 더 넓은 폭으로 비교하기</b>
+      <p>쏠림은 분명했지만 후보가 지금 감도와 가까워 시간 차이가 뚜렷하지 않았습니다. 쏠림을 되돌린 두 감도까지 가리고 비교해 보세요. 다른 날에 나눠 3번 이상 모으면 판정합니다.</p></div>
+      <button class="primary" type="button" data-wide>넓은 감도 비교</button></div>`;
+}
+export function bindWide(s) {
+  el.resultSheet.querySelector('[data-wide]')?.addEventListener('click', () => {
+    const values = wideFor(s);
+    toMenu(); el.inSens.value = s.startSens; onInput();
+    startRun(performance.now(), { ladder: true, values });
+  });
 }
 
 export function renderDecision() {
@@ -46,9 +66,11 @@ export function renderDecision() {
   $('decisionCm').textContent = cm360(g, d.value, S.dpi).toFixed(1) + ' cm';
   $('decisionEdpi').textContent = (S.dpi * d.value).toFixed(1);
   $('decisionChange').textContent = fmtPct((d.value / start - 1) * 100, 1);
-  $('btnCompare').hidden = $('btnCross').hidden = S.candidate == null || !!S.blind;
+  const retry = S.blind?.winner === '자료 부족' || S.blind?.winner === '화면 지연';   // 비교 자체가 성립하지 않았으면 다시 할 수 있다
+  $('btnCompare').hidden = $('btnCross').hidden = S.candidate == null || (!!S.blind && !retry);
   if (S.cross) $('btnCross').hidden = true;
   $('nextStep').hidden = $('btnCompare').hidden;
+  if (S.blind?.winner === '우열 보류' && !$('nextWide').innerHTML) { $('nextWide').innerHTML = wideOffer(S); bindWide(S); }
   $('btnTrackFromResult').textContent = '트래킹 연습 · 감도 ' + fmtSens(g, d.value);
   const slider = $('decisionSlider');
   if (slider) slider.textContent = g.uiDec != null && g.uiDec < g.dec
@@ -127,6 +149,7 @@ export function showResult() {
       <p>같은 표적 ${4 * benchmark.blindRules.targets}개로 시작 감도와 후보를 번갈아 써 봅니다. 후보가 두 번 모두 앞서면 변경을 권합니다.</p></div>
       <button class="primary" type="button" id="btnCompare">블라인드 비교 시작</button>
       <button class="ghost" type="button" id="btnCross">후보로 8라운드 더 재기</button></div>
+    <div id="nextWide"></div>
     ${S.candidate == null && S.tendency.sign ? `<div class="nextstep" id="nextLadder"><div><b>작은 ${S.tendency.sign > 0 ? '지나침' : '못 미침'}이 ${S.tendency.n}번 되풀이됐습니다</b>
       <p>같은 감도로 잰 ${S.tendency.n}번의 평균은 ${fmtPct(S.tendency.mean * 100, 1)}입니다. 한 번으로는 판정하기 어려운 크기라, 위아래 감도를 가리고 비교해 ${S.tendency.sign > 0 ? '낮은' : '높은'} 감도가 더 빠른지 확인해 보세요.</p></div>
       <button class="primary" type="button" id="btnLadderFromResult">위아래 감도 비교</button></div>` : ''}
