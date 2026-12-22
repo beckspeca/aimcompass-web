@@ -23,30 +23,90 @@ export function createSensitivityLadder({ buildTargets, blindRules }) {
     });
   }
 
-  // 한 번의 측정을 감도마다 { n, sum, sq, first } 로 줄인다. 값은 같은 표적에서 지금 감도 대비 소요 시간의 로그 비율이다.
+  // 같은 표적의 두 기록을 { n, sum, sq, first, diff } 에 더한다. 값은 소요 시간의 로그 비율, diff 는 첫 클릭 결과가 서로 달랐던 표적 수이다.
+  // 표적이 서로 다르거나 시간이 없으면 false
+  function addPairs(arm, block, base) {
+    const byId = new Map(base.targets.map(t => [t.id, t]));
+    for (const t of block.targets) {
+      const o = byId.get(t.id);
+      if (!o || o.yaw !== t.yaw || o.pitch !== t.pitch || o.rad !== t.rad || !(t.ms > 0) || !(o.ms > 0)) return false;
+      const d = Math.max(-rules.clamp, Math.min(rules.clamp, Math.log(t.ms / o.ms))), f = t.first - o.first;
+      arm.n++; arm.sum += d; arm.sq += d * d; arm.first += f; arm.diff += f * f;
+    }
+    return true;
+  }
+  const emptyArm = () => ({ n: 0, sum: 0, sq: 0, first: 0, diff: 0 });
+  const enough = b => b.n === blindRules.targets && b.hits >= blindRules.minHits;
+
+  // 한 번의 측정을 감도마다 addPairs 의 합으로 줄인다. 기준은 지금 감도이다.
   function summarize(blocks, badFrames = false) {
     if (badFrames) return { status: '화면 지연', arms: {} };
     const slots = [...new Set(blocks.map(b => b.slot))], half = slots.length;
     if (!slots.includes(0) || half < 2 || blocks.length !== 2 * half
-      || blocks.some(b => b.n !== blindRules.targets || b.hits < blindRules.minHits)) return { status: '자료 부족', arms: {} };
+      || !blocks.every(enough)) return { status: '자료 부족', arms: {} };
     const arms = {};
-    for (const slot of slots) if (slot !== 0) arms[slot] = { n: 0, sum: 0, sq: 0, first: 0 };
+    for (const slot of slots) if (slot !== 0) arms[slot] = emptyArm();
     for (const rep of [blocks.slice(0, half), blocks.slice(half)]) {
       const base = rep.find(b => b.slot === 0);
       if (!base) return { status: '자료 부족', arms: {} };
-      const byId = new Map(base.targets.map(t => [t.id, t]));
-      for (const b of rep) {
-        if (b === base) continue;
-        const arm = arms[b.slot];
-        for (const t of b.targets) {
-          const o = byId.get(t.id);
-          if (!o || o.yaw !== t.yaw || o.pitch !== t.pitch || o.rad !== t.rad || !(t.ms > 0) || !(o.ms > 0)) return { status: '자료 부족', arms: {} };
-          const d = Math.max(-rules.clamp, Math.min(rules.clamp, Math.log(t.ms / o.ms)));
-          arm.n++; arm.sum += d; arm.sq += d * d; arm.first += t.first - o.first;
-        }
-      }
+      for (const b of rep) if (b !== base && !addPairs(arms[b.slot], b, base)) return { status: '자료 부족', arms: {} };
     }
     return { status: 'ok', arms };
+  }
+
+  // 같은 감도끼리 비교한 네 구간(측정 편차 확인)을 한 줄로 줄인다. 쓸 수 없는 기록이면 null
+  function control(blocks, badFrames = false) {
+    if (badFrames || blocks.length !== 4 || !blocks.every(enough)) return null;
+    const arm = emptyArm();
+    for (const pair of [blocks.slice(0, 2), blocks.slice(2)]) {
+      const a = pair.find(b => b.slot === 0), b = pair.find(x => x.slot === 1);
+      if (!a || !b || !addPairs(arm, b, a)) return null;
+    }
+    return arm;
+  }
+
+  // 지금까지의 기록에서 이 사람의 흔들림을 구한다. 어느 감도가 빠른지는 쓰지도 돌려주지도 않으므로 가린 비교를 깨지 않는다.
+  // controls: 같은 감도 비교의 기록(참 차이가 0), groups: 같은 조건·같은 쪽 감도끼리 묶은 위아래 비교의 기록
+  // sd: 같은 표적 두 번의 로그 시간 비율이 흩어진 정도, drift: 측정마다 통째로 달라지는 정도
+  function spread(controls, groups) {
+    const usable = a => a && a.n > 1 && Number.isFinite(a.sum) && Number.isFinite(a.sq);
+    const zero = controls.filter(usable), sets = groups.map(g => g.filter(usable)).filter(g => g.length), rows = [...zero, ...sets.flat()];
+    const pairs = rows.reduce((s, a) => s + a.n, 0);
+    if (pairs < 40) return null;   // 표준편차의 오차가 11%를 넘는 적은 기록으로는 말하지 않는다
+    const variance = rows.reduce((s, a) => s + Math.max(0, a.sq - a.sum * a.sum / a.n), 0) / (pairs - rows.length);
+    let between = zero.reduce((s, a) => s + (a.sum / a.n) ** 2, 0), df = zero.length;
+    for (const g of sets) {
+      const m = g.map(a => a.sum / a.n), mean = m.reduce((a, b) => a + b, 0) / m.length;
+      between += m.reduce((s, x) => s + (x - mean) ** 2, 0); df += m.length - 1;
+    }
+    // 측정 횟수가 적으면 측정 사이의 차이를 거의 알 수 없다. 3%를 네 번 본 것으로 치고 시작해 기록이 쌓일수록 실제 값에 가까워진다
+    const prior = 4, own = between - df * variance * rows.length / pairs;
+    const known = rows.filter(a => Number.isFinite(a.diff)), kn = known.reduce((s, a) => s + a.n, 0);
+    return { pairs, sd: Math.sqrt(variance), drift: Math.sqrt(Math.max(0, prior * 0.03 ** 2 + own) / (prior + df)),
+      miss: kn >= 40 ? known.reduce((s, a) => s + a.diff, 0) / kn : 0.32 };
+  }
+
+  // 이 흔들림을 가진 사람이 위쪽 감도에서 gain 만큼 빠를 때, 3회부터 8회까지 매번 판정해 k회째까지 찾아낼 확률. 실제 판정(combine)을 그대로 돌린다
+  function power({ sd, drift, miss }, gain, random, runs = 400) {
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    const cut = d => Math.max(-rules.clamp, Math.min(rules.clamp, d));
+    // sd 는 큰 값을 잘라 낸(clamp) 뒤의 값이다. 자르기 전의 흔들림을 되찾아 써야, 흔들림이 큰 사람에게서 이점도 함께 깎이는 것이 반영된다
+    const z = Array.from({ length: 2000 }, gauss), cutSd = s => Math.sqrt(z.reduce((t, x) => t + cut(s * x) ** 2, 0) / z.length);
+    let raw = sd, top = sd * 3;
+    for (let i = 0; i < 20; i++) { const mid = (raw + top) / 2; if (cutSd(mid) < sd) raw = mid; else top = mid; }
+    const n = 2 * blindRules.targets, hit = Array(rules.maxSessions + 1).fill(0);
+    const arm = shift => {
+      const mean = shift + drift * gauss(), a = { n, sum: 0, sq: 0, first: Math.round(gauss() * Math.sqrt(miss * n)) };
+      for (let i = 0; i < n; i++) { const d = cut(mean + raw * gauss()); a.sum += d; a.sq += d * d; }
+      return a;
+    };
+    for (let r = 0; r < runs; r++) for (let k = 1, list = []; k <= rules.maxSessions; k++) {
+      list.push({ arms: { 1: arm(0), 2: arm(Math.log(1 - gain)) } });
+      const got = combine(list);
+      if (got.state === 'change' && got.winner === 2) for (let j = k; j <= rules.maxSessions; j++) hit[j]++;
+      if (got.state === 'change' || got.state === 'keep') break;
+    }
+    return hit.map(h => h / runs);
   }
 
   // 여러 번의 측정을 합친다. 표준오차는 표적 단위와 측정 단위로 각각 구해 큰 쪽을 쓴다.
@@ -81,5 +141,5 @@ export function createSensitivityLadder({ buildTargets, blindRules }) {
     return { n, mean, sign: mean - t * se > high ? 1 : mean + t * se < low ? -1 : 0 };
   }
 
-  return { rules, values, plan, summarize, combine, tendency };
+  return { rules, values, plan, summarize, control, spread, power, combine, tendency };
 }

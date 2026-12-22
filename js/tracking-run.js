@@ -11,6 +11,7 @@ import { readCfg, readInputs, onInput, toMenu } from './menu.js';
 import { requestLock } from './input.js';
 import { updateHud, setPipFill } from './hud.js';
 import { bindShare } from './share.js';
+import { KEEP } from './backup.js';
 
 // 감도 측정(8라운드)과는 따로 도는 연습입니다. 같은 화면·마우스 고정·일시정지를 쓰되 감도를 바꾸지 않고,
 // 좌우로 계속 움직이는 표적을 조준점으로 얼마나 오래, 얼마나 가깝게 따라가는지만 잽니다.
@@ -109,7 +110,7 @@ function trkFinish(now) {
   const settings = { sens: S.sens, dpi: S.dpi, yaw: g.yaw, fov: S.fov, rad: T.rad, inputScale: inK(), raw: G.rawInput };
   const near = hist.filter(h => Object.keys(settings).every(key => h[key] === settings[key]));
   const prevAvg = near.length ? near.reduce((a, h) => a + h.on, 0) / near.length : null;
-  if (!G.sim && complete) { saved.track[g.id] = hist.concat({ at: Date.now(), ...settings, on: o.on, off: o.off, lag: o.lag, gain: o.gain }).slice(-30); store.save(saved); }
+  if (!G.sim && complete) { saved.track[g.id] = hist.concat({ at: Date.now(), ...settings, on: o.on, off: o.off, lag: o.lag, gain: o.gain }).slice(-KEEP.track); store.save(saved); }
   const rows = T.res.map(r => `<tr><td>${r.name} (좌우 최대 ${r.V}°/초)</td>${r.hasMovement ? `<td>${r.on}%</td><td>${r.off}%</td><td>${r.lag > 0 ? '앞섬 ' : r.lag < 0 ? '뒤처짐 ' : ''}${Math.abs(r.lag).toFixed(1)}°</td><td>${Math.round(r.gain * 100)}%</td><td>${r.best}초</td>` : '<td colspan="5">조준 움직임 없음</td>'}</tr>`).join('');
   const cmp = !complete ? '움직임이 없는 구간이 있어 전체 점수와 이전 기록 비교를 보류합니다.' : prevAvg == null ? '같은 설정으로 마친 첫 기록입니다. 같은 조건으로 두세 번 더 하면 비교할 수 있어요.' : `같은 설정의 지난 ${near.length}번 평균 ${prevAvg.toFixed(1)}% → 이번 ${o.on}% (${fmtPct(o.on - prevAvg, 1).replace('%', '%p')})`;
   const advice = complete ? trkAdvice(o, T.res).map(t => `<li>${t}</li>`).join('') : '<li>마우스를 움직여 표적을 따라간 뒤 다시 비교해 주세요.</li>';

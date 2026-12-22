@@ -61,7 +61,7 @@ export function simulate(o = {}) {
   const once = (start, cross) => {
     selectGame(base.id); el.inDpi.value = o.dpi || 800; el.inSens.value = start; onInput();
     G.last = t;
-    if (o.practice) startPractice(o.practice); else startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
+    if (o.practice) startPractice(o.practice); else startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.control ? { control: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
     if (G.phase !== 'ready') throw new Error('시작하지 못했습니다: ' + el.menuError.textContent);
     // 손이 실제로 느끼는 감도: 마우스가 보낸 값 1당 도는 각도 (브라우저가 곱한 배율과 보정을 모두 거친 값)
     const felt = () => Math.log(S.k * OS * inK());

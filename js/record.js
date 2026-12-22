@@ -376,13 +376,17 @@ export const FEEL = [['low', '느리다(낮다)'], ['ok', '맞는 것 같다'], 
 export const recExport = () => ({ app: 'AimCompass', ver: REC.ver, rev: REC.rev, fmt: 1, saved: new Date().toISOString(), tune: TUNE, cal: REC.cal, runs: REC.runs });
 
 // 파일로 내려받게 한다 (다운로드 폴더). 누른 사람의 PC에만 생기고, 어디로도 보내지 않는다
-export function recSave() {
+export function saveFile(kind, data) {
   const d = new Date(), z = n => String(n).padStart(2, '0');
-  const name = `AimCompass_기록_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.json`;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(recExport())], { type: 'application/json' }));
+  const name = `AimCompass_${kind}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return name;
+}
+export function recSave() {
+  const name = saveFile('기록', recExport());
   REC.unsaved = 0;
   return name;
 }

@@ -66,6 +66,27 @@ test('화면 지연, 낮은 적중, 어긋난 표적은 모으지 않는다', ()
   assert.equal(ladder.summarize(blocks(1, () => 600).slice(0, 5)).status, '자료 부족');
 });
 
+test('같은 감도 비교를 흔들림의 근거로 줄이고, 지연되거나 모자란 기록은 버린다', () => {
+  const four = (seed, timeOf) => benchmark.comparisonPlan([0.4, 0.4], 12, 1, 3000, randomFrom(seed)).map(spec => benchmark.scoreBlock(spec, spec.targets.map(t => ({
+    targetId: t.id, direction: t.direction, yaw: t.yaw, pitch: t.pitch, rad: t.rad, hit: true, time: timeOf(spec.slot, t), click: { d: 0 } }))));
+  const arm = ladder.control(four(1, slot => slot ? 660 : 600));
+  assert.equal(arm.n, 22); assert.ok(Math.abs(arm.sum / arm.n - Math.log(1.1)) < 1e-9);
+  assert.equal(ladder.control(four(1, () => 600), true), null);
+  assert.equal(ladder.control(four(1, () => 600).slice(0, 3)), null);
+});
+
+test('기록에서 되찾은 흔들림이 넣은 값과 맞고, 흔들림이 클수록 차이를 찾을 확률이 낮다', () => {
+  const random = randomFrom(5), gauss = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  const row = (sd, drift, shift = 0) => { const m = shift + drift * gauss(), a = { n: 22, sum: 0, sq: 0, first: 0, diff: 7 }; for (let i = 0; i < 22; i++) { const d = m + sd * gauss(); a.sum += d; a.sq += d * d; } return a; };
+  const many = (n, ...o) => Array.from({ length: n }, () => row(...o));
+  assert.equal(ladder.spread(many(1, 0.2, 0), []), null);
+  const calm = ladder.spread(many(100, 0.2, 0.01), []), rough = ladder.spread([], [many(100, 0.35, 0.06, -0.2), many(100, 0.35, 0.06)]);
+  assert.ok(Math.abs(calm.sd - 0.2) < 0.01 && calm.drift < 0.025, JSON.stringify(calm));
+  assert.ok(Math.abs(rough.sd - 0.35) < 0.015 && Math.abs(rough.drift - 0.06) < 0.015, JSON.stringify(rough));   // 한쪽이 정말 빨라도 흔들림으로 세지 않는다
+  const a = ladder.power(calm, 0.08, randomFrom(1)), b = ladder.power(rough, 0.08, randomFrom(1));
+  assert.ok(a[8] > 0.8 && b[8] < 0.5 && a[3] <= a[8] && a[2] === 0, `${a} / ${b}`);
+});
+
 test('작은 쏠림은 세 번 이상 되풀이될 때만 알린다', () => {
   const t = means => ladder.tendency(means, [-0.07, 0.02]).sign;
   assert.equal(t([0.05, 0.05]), 0);

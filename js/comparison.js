@@ -8,7 +8,7 @@ import { S, setS, APP_REV, el } from './state.js';
 import { recRoundEnd, recFinish, recSaveWhenReady } from './record.js';
 import { toMenu } from './menu.js';
 import { setSens } from './run.js';
-import { showLadderResult } from './ladder-run.js';
+import { showLadderResult, saveControl, steadinessLine } from './ladder-run.js';
 import { requestLock } from './input.js';
 import { updateHud } from './hud.js';
 import { updateDecision, renderDecision } from './result.js';
@@ -68,6 +68,7 @@ export function endComparisonBlock(now) {
       const ms = bySlot.map(group => (group[0].ms + group[1].ms) / 2);
       reason += ` 이번 측정에서 첫 클릭 명중 수는 ${2 * benchmark.blindRules.targets}개 중 ${Math.abs(first[0] - first[1])}개, 표적당 평균 시간은 ${Math.round(Math.abs(ms[0] - ms[1]))} ms 차이 났습니다.`;
     }
+    saveControl(c);
     recFinish({ blind, rec: null, set: c.values[0], confirmed: false });
   } else {
     c.parent.blind = blind;
@@ -83,6 +84,7 @@ export function endComparisonBlock(now) {
     <p>${pairedText ? pairedText + '<br>' : ''}구간 성적만 본 결과 · ${label(blind.legacy)}<br>표적별 우세를 포함한 판정 · ${label(blind.winner)}</p>
     <div class="tbl"><table><thead><tr><th>구간</th><th>감도</th><th>첫 클릭 명중</th><th>최종 명중</th><th>평균 소요 시간</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="fine">놓친 표적은 제한 시간을 사용합니다. 같은 표적에서 첫 클릭·최종 명중이 같고 시간이 2% 이상 짧거나, 시간이 늘지 않고 명중이 좋아지면 우세 1개로 셉니다. 다른 명중 지표도 같거나 좋아야 합니다. 기존 두 구간 쌍의 우세 조건에 더해 각각 ${benchmark.blindRules.winsPerPair}개 이상, 합계 ${benchmark.blindRules.totalWins}개 이상 앞서야 합니다. 각 구간에서 ${benchmark.blindRules.targets}개 중 ${benchmark.blindRules.minHits}개 이상 맞혀야 합니다.</p>
+    ${c.control ? `<p class="fine" id="controlNoise">${steadinessLine(S.game.id)}</p>` : ''}
     <div class="actions"><button id="btnComparisonBack" class="primary" type="button">${c.control ? '처음으로' : '8라운드 결과로 돌아가기'}</button>
     ${(c.control ? S.rec : c.parent.rec) ? '<button id="btnComparisonSave" class="ghost" type="button">표적별 기록 저장</button><span role="status" id="comparisonSaveMsg"></span>' : ''}</div>`;
   $('btnComparisonSave')?.addEventListener('click', () => recSaveWhenReady($('comparisonSaveMsg'), '기록을 저장하지 못했습니다.'));
