@@ -137,15 +137,23 @@ test('방향별 표본이 서로 다른 라운드에 걸쳐 반복돼야 하고 
   assert.equal(assessBaseline(single).status, '데이터 부족');
 });
 
-test('사용 강도·게임 단위·측정 한계까지 적용한 실제 후보는 시작 감도의 ±5% 이내다', () => {
+test('사용 강도·게임 단위·측정 한계까지 적용한 실제 후보는 오차 크기에 맞는 상한 이내다', () => {
   for (const start of [0.101,0.111,0.6,0.617,1.001,19.999]) {
-    for (const err of [-0.3,0.3]) {
+    for (const [err, cap] of [[-0.3,0.10],[0.3,0.10],[-0.19,0.05],[0.19,0.05]]) {
       const e = assessBaseline(baseline(err)), got = candidate(e,2,start);
-      if (got != null) assert.ok(got >= start * .95 - 1e-12 && got <= start * 1.05 + 1e-12);
+      if (got != null) assert.ok(got >= start * (1 - cap) - 1e-12 && got <= start * (1 + cap) + 1e-12);
       assert.equal(candidate(e,0,start),null);
     }
   }
   assert.equal(candidateValue(1,assessBaseline(baseline(0.2)),1,1,0,[1,10]),null);
+});
+
+test('평균 오차 20%부터 후보 상한이 5%에서 10%로 넓어진다', () => {
+  assert.equal(candidate(assessBaseline(baseline(0.19)), 2), 0.57);
+  assert.equal(candidate(assessBaseline(baseline(0.2)), 2), 0.54);
+  assert.equal(candidate(assessBaseline(baseline(-0.3)), 2), 0.66);
+  assert.equal(candidate(assessBaseline(baseline(0.3)), 0.5), 0.555);
+  assert.equal(candidate(assessBaseline(baseline(0.3)), 1), 0.54);
 });
 
 test('정지 표적 적중 20개와 라운드당 유효 움직임 7개의 경계를 확인한다', () => {

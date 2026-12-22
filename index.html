@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>감도 찾기 3D · 마우스 감도 자동 찾기</title>
-<link rel="stylesheet" href="css/style.css?v=5ff262a95c">
+<meta name="description" content="AimCompass 웹판. 3D 연습장에서 첫 조준의 쏠림을 측정하고, 시작 감도와 후보를 블라인드로 비교해 게임 감도를 바꿀지 판단합니다.">
+<meta name="theme-color" content="#0b0d11">
+<meta property="og:type" content="website">
+<meta property="og:title" content="감도 찾기 3D · AimCompass 웹판">
+<meta property="og:description" content="8라운드 측정과 블라인드 비교로 마우스 감도를 바꿀지 판단합니다. 기록은 브라우저에만 보관합니다.">
+<meta property="og:url" content="https://beckspeca.github.io/aimcompass-web/">
+<link rel="stylesheet" href="css/style.css?v=9b60a5aee0">
 </head>
 <body>
 <canvas id="view" aria-label="3D 연습장"></canvas>
@@ -102,10 +108,10 @@
       </label>
       <label>비교 후보의 변경 폭
         <select id="cfgTune">
-          <option value="1" selected>표준 (100% · 최대 5%)</option>
+          <option value="1" selected>표준 (100% · 최대 5%, 큰 오차는 10%)</option>
           <option value="0.65">더 작은 폭 (65% 가중치)</option>
           <option value="0.85">작은 폭 (85% 가중치)</option>
-          <option value="1.2">큰 폭 (120% 가중치 · 최대 5%)</option>
+          <option value="1.2">큰 폭 (120% 가중치 · 상한 동일)</option>
           <option value="0">감도 고정 (에임 측정만)</option>
         </select>
       </label>
@@ -204,8 +210,8 @@
 </section>
 
 <script src="js/vendor/three.min.js"></script>
-<script src="js/benchmark.js?v=52ba17a25c"></script>
+<script src="js/benchmark.js?v=83717b8d7d"></script>
 <script src="js/tracking.js?v=70a2cd8ef5"></script>
-<script src="js/app.js?v=61eb3e58e0"></script>
+<script src="js/app.js?v=64dfbf6540"></script>
 </body>
 </html>

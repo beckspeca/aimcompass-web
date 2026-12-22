@@ -4,6 +4,11 @@
 function createAimBenchmark(lowBias, highBias) {
   const directions = ['오른쪽', '오른쪽 위', '위', '왼쪽 위', '왼쪽', '왼쪽 아래', '아래', '오른쪽 아래'];
   const blindRules = Object.freeze({ targets: 11, minHits: 9, winsPerPair: 7, totalWins: 15 });
+  // 판정에 쓰는 허용 범위. 화면 문구와 라운드 메모도 이 값을 쓴다.
+  const band = Object.freeze([lowBias - 0.02, highBias + 0.02]);
+  // 후보 변경 폭 상한. 평균 오차가 largeError 이상이면 wide, 그 밖에는 normal.
+  const candidateCap = Object.freeze({ normal: 0.05, wide: 0.10, largeError: 0.20 });
+  const capFor = mean => Math.abs(mean) >= candidateCap.largeError - 1e-9 ? candidateCap.wide : candidateCap.normal;
   const sector = (x, y) => (Math.round(Math.atan2(y, x) * 4 / Math.PI) + 8) % 8;
 
   function directionProfile(trials) {
@@ -70,7 +75,7 @@ function createAimBenchmark(lowBias, highBias) {
     const half = critical * Math.max(se, 0.012 / Math.sqrt(n));
     evidence.interval = [mean - half, mean + half];
     evidence.mean = mean;
-    const upper = highBias + 0.02, lower = lowBias - 0.02;
+    const [lower, upper] = band;
     const side = x => x > upper ? 1 : x < lower ? -1 : 0;
     const sign = side(mean);
     const countSide = (g, sideWanted) => g.filter(s => side(s.error) === sideWanted);
@@ -92,9 +97,10 @@ function createAimBenchmark(lowBias, highBias) {
 
   function candidateValue(start, evidence, strength, step, decimals, limits) {
     if (!strength || !evidence.sign) return null;
-    const delta = Math.min(0.05, Math.abs(evidence.mean) * 0.5 * strength);
-    const lo = Math.ceil(Math.max(start * 0.95, limits[0]) / step - 1e-10);
-    const hi = Math.floor(Math.min(start * 1.05, limits[1]) / step + 1e-10);
+    const cap = capFor(evidence.mean);
+    const delta = Math.min(cap, Math.abs(evidence.mean) * 0.5 * strength);
+    const lo = Math.ceil(Math.max(start * (1 - cap), limits[0]) / step - 1e-10);
+    const hi = Math.floor(Math.min(start * (1 + cap), limits[1]) / step + 1e-10);
     if (lo > hi) return null;
     const ticks = Math.round(start * (1 - evidence.sign * delta) / step);
     const value = +(Math.max(lo, Math.min(hi, ticks)) * step).toFixed(decimals);
@@ -194,5 +200,5 @@ function createAimBenchmark(lowBias, highBias) {
       && pairs[0].wins[legacy] + pairs[1].wins[legacy] >= blindRules.totalWins;
     return { legacy, pairs, winner: repeated ? legacy : '우열 보류' };
   }
-  return { blindRules, sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
+  return { blindRules, band, candidateCap, capFor, sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
 }

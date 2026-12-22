@@ -1,0 +1,13 @@
+{
+  "name": "aimcompass-web",
+  "private": true,
+  "description": "AimCompass 웹판 · 3D 연습장에서 마우스 감도를 측정하는 정적 웹페이지",
+  "scripts": {
+    "test": "node --test tests/benchmark.test.cjs tests/paired.test.cjs && node scripts/stamp.cjs --check",
+    "test:browser": "node --test tests/smoke.browser.cjs",
+    "stamp": "node scripts/stamp.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
