@@ -1,6 +1,7 @@
 // 기록 백업: 지난 측정·비교·연습의 요약과 설정을 파일 하나로 옮긴다. 이 PC에만 저장하고 어디로도 보내지 않는다
 import { GAMES } from './games.js';
 import { normCfg } from './rounds.js';
+import { validCounts } from './directions.js';
 
 export const KEEP = Object.freeze({ runs: 30, ladder: 24, noise: 24, track: 30, practice: 60 });
 const FMT = 1;
@@ -15,7 +16,7 @@ const FIELDS = {
   ladder: { ...base, conditions: str, closed: oneOf('change', 'keep'), chosen: num, wide: bool },
   noise: { ...base, conditions: str },
   track: { ...base, fov: num, rad: num, inputScale: num, raw: bool, on: num, off: num, lag: num, gain: num },
-  practice: { ...base, drill: str, cfg: str, sec: num, n: num, first: num, ms: num },
+  practice: { ...base, drill: str, cfg: str, sec: num, n: num, first: num, ms: num, dir: oneOf(0, 1, 2, 3, 4, 5, 6, 7) },
 };
 const NEED = { runs: [], ladder: ['conditions'], noise: ['conditions'], track: ['on', 'off'], practice: ['drill', 'cfg', 'n', 'first', 'ms'] };
 const pick = (o, fields) => Object.fromEntries(Object.entries(fields).filter(([k, ok]) => ok(o[k])).map(([k]) => [k, o[k]]));
@@ -28,6 +29,7 @@ function cleanArm(a) {
 function cleanEntry(kind, o) {
   const e = pick(obj(o), FIELDS[kind]);
   if (!(e.at > 0 && e.at < 8.64e15 && e.sens > 0 && e.dpi > 0 && e.yaw > 0) || NEED[kind].some(k => !(k in e))) return null;
+  if (kind === 'runs' && validCounts(o.dirs)) e.dirs = o.dirs.map(d => [...d]);
   if (kind === 'noise') { e.arm = cleanArm(o.arm); return e.arm ? e : null; }
   if (kind === 'ladder') {
     if (!Array.isArray(o.values) || o.values.length !== 3 || o.values[0] !== e.sens || !o.values.every(v => v === null || num(v) && v > 0)) return null;

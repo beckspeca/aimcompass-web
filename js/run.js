@@ -108,6 +108,8 @@ export function spawnTarget(now) {
     if (sp.dir === 'horiz') phi = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.5;
     else if (sp.dir === 'line') phi = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.14;
     else if (sp.dir === 'diag') phi = Math.PI / 4 * (1 + 2 * Math.floor(Math.random() * 4)) + (Math.random() - 0.5) * 0.7;
+    // 방향 집중: 고른 방향에서 더 자주 낸다. 그쪽에 자리가 없으면 다른 방향의 표적으로 가운데에 돌아온다
+    else if (sp.focus != null && Math.random() < 0.7) phi = sp.focus * Math.PI / 4 + (Math.random() - 0.5) * 0.7;
     else phi = Math.random() * Math.PI * 2;
     D = Math.min(D, limH / Math.max(1e-6, Math.abs(Math.cos(phi))), limV / Math.max(1e-6, Math.abs(Math.sin(phi))));
     ty = cy + D * Math.cos(phi) / Math.max(0.5, Math.cos(cp * RAD));

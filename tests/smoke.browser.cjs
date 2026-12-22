@@ -336,3 +336,37 @@ test('방향별 정확도 그래프가 표와 같은 값을 그리고, 표적이
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('되풀이되는 약한 방향을 찾아 그 방향의 집중 연습으로 잇고, 기록을 따로 남긴다', async () => {
+  const { page, problems } = await open('?debug');
+  const o = { game: 'apex', start: 1.5, ideal: 1.5, noise: 0.04, clickFirst: 0.9, lean: 0.3, keep: true };
+  const first = await page.evaluate(o => { window.__aimcompass.simulate({ ...o, seed: 1 }); return document.getElementById('radarNote').textContent; }, o);
+  assert.match(first, /같은 조건으로 세 판을 재면/);
+  const last = await page.evaluate(o => { for (const seed of [2, 3]) window.__aimcompass.simulate({ ...o, seed }); return document.getElementById('radarNote').textContent; }, o);
+  assert.match(last, /오른쪽.* 방향이 되풀이해서 약합니다\. 최근 3판/);
+  const label = await page.locator('#btnWeakDir').innerText();
+  await page.click('#btnWeakDir');
+  const dir = await page.evaluate(() => window.__aimcompass.state().S.practice.dir);
+  assert.ok([0, 1, 7].includes(dir)); assert.match(label, /오른쪽.* 집중 연습/);
+  await page.evaluate(() => { document.exitPointerLock(); window.__aimcompass.toMenu(); });
+
+  // 여덟 방향 모두에서, 배치가 좁은 게임이라도 고른 방향의 표적이 가장 자주 나온다
+  for (const game of ['apex', 'valorant']) for (let d = 0; d < 8; d++) {
+    const share = await page.evaluate(([game, d]) => { const D = window.__aimcompass; D.simulate({ game, start: 1, ideal: 1, seed: 5 + d, practice: { drill: 'dir', dir: d, len: 60 } });
+      const box = document.getElementById('resultSheet').innerText.match(/맞힌 표적\s*(\d+) \/ (\d+)/); return { focus: +box[2], text: document.getElementById('resultSheet').innerText }; }, [game, d]);
+    assert.match(share.text, /방향 집중/);
+    assert.ok(share.focus >= 15, `${game} ${d}: ${share.focus}`);
+  }
+
+  // 처음 화면에서는 약한 방향을 미리 골라 둔다
+  await page.evaluate(() => { window.__aimcompass.selectGame('apex'); window.__aimcompass.toMenu(); });
+  await page.click('#btnPractice'); await page.selectOption('#practiceDrill', 'dir');
+  assert.equal(await page.locator('#practiceDir').inputValue(), String(dir));
+  await page.selectOption('#practiceDrill', 'prec');
+  assert.equal(await page.locator('#practiceDir').isVisible(), false);
+  await page.click('#btnPracticeClose');
+  await page.click('#btnHistory');
+  assert.match(await page.locator('#histDirNote').innerText(), /되풀이해서 약합니다/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
