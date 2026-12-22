@@ -18,9 +18,9 @@ export const APP_REV = '6.14';
 
 // id 로 찾아 둔 화면 요소
 export const el = {};
-for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary', 'rulerZone', 'rulerMark', 'rulerTicks', 'startMeta', 'session', 'touchNote']) el[id] = $(id);
+for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudCountLabel', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'btnPractice', 'btnPracticeEnd', 'practiceBox', 'practiceDrill', 'practiceLen', 'btnPracticeGo', 'btnPracticeClose', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary', 'rulerZone', 'rulerMark', 'rulerTicks', 'startMeta', 'session', 'touchNote']) el[id] = $(id);
 
-// 설정과 요약 기록 (localStorage)
+// 설정과 요약 기록 (localStorage). 이름을 AimCompass로 통일하기 전의 키(aimfit.*)를 그대로 써야 지난 기록이 이어진다
 export const store = {
   load() { try { return JSON.parse(localStorage.getItem('aimfit.v1')) || {}; } catch (e) { return {}; } },
   save(d) { if (G.sim) return; try { localStorage.setItem('aimfit.v1', JSON.stringify(d)); } catch (e) { /* 저장이 막혀 있어도 그냥 진행 */ } },

@@ -236,7 +236,6 @@ export function renderAimDashboard(box, g, H, sameRuns, sum) {
 
 function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
   if (!box) return;
-  const W = 760, HT = 240, L = 52, Rm = 48, T = 28, B = 34;
   let title = '', cap = '', yUnit = '', lo = 0, hi = 100, stepY = 25;
   let pts = [], series = [], band = null;
 
@@ -347,6 +346,12 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     }
   }
 
+  plotLines(box, { title, cap, yUnit, lo, hi, stepY, pts, series, band });
+}
+
+// 가로축이 순서(라운드·회차)인 선 그래프. pts: { label, tip, [series.key]: 값 }, band: 색칠할 세로 구간
+export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, series, band = null }) {
+  const W = 760, HT = 240, L = 52, Rm = 48, T = 28, B = 34;
   const n = Math.max(2, pts.length);
   const X = i => L + (W - L - Rm) * (pts.length === 1 ? 0.5 : i / (n - 1));
   const Y = v => T + (HT - T - B) * (1 - clamp((v - lo) / Math.max(1e-6, hi - lo), 0, 1));
@@ -357,7 +362,8 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     grid += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 8}" y="${y}" dy="4" text-anchor="end" font-size="11.5" fill="var(--text-secondary)">${v}${yUnit}</text>`;
   }
   const bandSvg = band ? `<rect x="${L}" y="${Y(band.y1).toFixed(1)}" width="${W - L - Rm}" height="${Math.max(2, Y(band.y0) - Y(band.y1)).toFixed(1)}" fill="rgba(27,175,122,.09)"/>` : '';
-  const xl = pts.map((p, i) => `<text x="${X(i).toFixed(1)}" y="${HT - 10}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${p.label}</text>`).join('');
+  const every = Math.ceil(pts.length / 12);   // 회차가 많으면 이름을 건너뛰어 적는다
+  const xl = pts.map((p, i) => i % every ? '' : `<text x="${X(i).toFixed(1)}" y="${HT - 10}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${p.label}</text>`).join('');
 
   let pathsSvg = '';
   for (const s of series) {
@@ -410,13 +416,13 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     <p class="cap">${cap}</p>
     <svg viewBox="0 0 ${W} ${HT}" role="img" aria-label="${title}">
       ${bandSvg}${grid}${xl}
-      <line id="aimVizX" x1="0" x2="0" y1="${T - 6}" y2="${HT - B}" stroke="rgba(255,255,255,.28)" stroke-width="1" visibility="hidden"/>
+      <line class="vx" x1="0" x2="0" y1="${T - 6}" y2="${HT - B}" stroke="rgba(255,255,255,.28)" stroke-width="1" visibility="hidden"/>
       ${pathsSvg}${valLabels}${hits}
     </svg>
     <div class="dash-legend">${legendHtml}</div>
     <div class="tip" hidden></div>`;
 
-  const tip = box.querySelector('.tip'), vx = box.querySelector('#aimVizX'), svg = box.querySelector('svg');
+  const tip = box.querySelector('.tip'), vx = box.querySelector('.vx'), svg = box.querySelector('svg');
   svg.addEventListener('mousemove', e => {
     const i = e.target.dataset && e.target.dataset.i; if (i == null) return;
     const p = pts[+i], r = svg.getBoundingClientRect(), br = box.getBoundingClientRect(), sx = r.width / W;

@@ -98,6 +98,7 @@ export function pauseRun(msg) {
   if (G.sim || !running()) return;
   G.prev = G.phase; setPhase('paused', performance.now());
   el.pauseMsg.textContent = msg || (S.trk ? '계속하면 멈춘 구간부터 다시 따라갑니다.' : '계속하면 새 표적부터 다시 나옵니다.');
+  el.btnPracticeEnd.hidden = !(S.practice && S.R && S.R.trials.length);
   el.pause.hidden = false;
   syncFullBtn();
   if (document.pointerLockElement) document.exitPointerLock();

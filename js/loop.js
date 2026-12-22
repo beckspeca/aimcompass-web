@@ -7,6 +7,7 @@ import { recQ } from './record.js';
 import { settleView, spawnTarget, flipMove, closeTrial } from './run.js';
 import { stepTrial } from './trial.js';
 import { trkStep } from './tracking-run.js';
+import { practiceStep } from './practice.js';
 import { updateEnv } from './input.js';
 import { updateHud } from './hud.js';
 
@@ -29,6 +30,7 @@ export function tick(now) {
         if (tr.move) placeTarget(0, tr.ty, tr.tp, tr.rad, now, false);
         if (over) { sfx.timeout(); closeTrial(now, false); }
       }
+      if (S.practice) practiceStep(now, dt);
     }
   }
   if (!G.sim) { camera.rotation.set(pitch * RAD, -yaw * RAD, 0); updateFx(now, dt); }

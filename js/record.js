@@ -373,12 +373,12 @@ export function recFinish(o) {
 
 // 결과 화면에서 고르는 느낌 (판정에는 쓰지 않고 기록에만 남는다)
 export const FEEL = [['low', '느리다(낮다)'], ['ok', '맞는 것 같다'], ['high', '빠르다(높다)'], ['unsure', '잘 모르겠다']];
-export const recExport = () => ({ app: '감도 찾기 3D', ver: REC.ver, rev: REC.rev, fmt: 1, saved: new Date().toISOString(), tune: TUNE, cal: REC.cal, runs: REC.runs });
+export const recExport = () => ({ app: 'AimCompass', ver: REC.ver, rev: REC.rev, fmt: 1, saved: new Date().toISOString(), tune: TUNE, cal: REC.cal, runs: REC.runs });
 
 // 파일로 내려받게 한다 (다운로드 폴더). 누른 사람의 PC에만 생기고, 어디로도 보내지 않는다
 export function recSave() {
   const d = new Date(), z = n => String(n).padStart(2, '0');
-  const name = `감도찾기_기록_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.json`;
+  const name = `AimCompass_기록_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.json`;
   const url = URL.createObjectURL(new Blob([JSON.stringify(recExport())], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();

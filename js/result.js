@@ -13,6 +13,7 @@ import { startTrack } from './tracking-run.js';
 import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
 import { summarizeAimRun, renderAimDashboard, drawChart } from './dashboard.js';
+import { bindShare } from './share.js';
 
 export function updateDecision(session) {
   const start = session.cross?.start ?? session.startSens;
@@ -88,13 +89,13 @@ export function showResult() {
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
     bias: !X && observed.interval ? +observed.mean.toFixed(4) : null,
-  }].slice(-8);
+  }].slice(-30);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
   const comparable = same.filter(r => r.conditions === conditions);
-  S.tendency = X ? { n: 0, sign: 0 } : ladder.tendency(comparable.filter(r => r.sens === S.startSens && Number.isFinite(r.bias)).map(r => r.bias), [TUNE.LO, TUNE.HI]);
+  S.tendency = X ? { n: 0, sign: 0 } : ladder.tendency(comparable.filter(r => r.sens === S.startSens && Number.isFinite(r.bias)).map(r => r.bias).slice(-8), [TUNE.LO, TUNE.HI]);
 
   const runsHtml = `<h3 class="sec">최근 측정 · ${g.name}, ${dpi} DPI</h3>
-    <div class="runs">${same.slice(0,-1).map(r => `<span>${fmtSens(g, r.chosen ?? r.sens)} · ${['변경 권장','유지','데이터 부족'].includes(r.status) ? r.status : '이전 판 측정'}</span>`).join('')}
+    <div class="runs">${same.slice(-8,-1).map(r => `<span>${fmtSens(g, r.chosen ?? r.sens)} · ${['변경 권장','유지','데이터 부족'].includes(r.status) ? r.status : '이전 판 측정'}</span>`).join('')}
     <span class="now" id="currentHistory"></span><button class="ghost sm" id="btnClearRuns" type="button">기록 지우기</button></div>`;
   if (!S.synthetic) {
     saved.games = saved.games || {};
@@ -144,7 +145,7 @@ export function showResult() {
     ${runsHtml}
     ${g.custom ? '' : '<h3 class="sec">같은 회전 거리의 다른 게임 설정</h3><div class="conv" id="decisionConversions"></div>'}
     ${recHtml}
-    <div class="actions"><button class="ghost" id="btnAgain" type="button">이 감도로 한 번 더</button><button class="ghost" id="btnTrackFromResult" type="button">트래킹 연습</button><button class="ghost" id="btnBack" type="button">처음 화면으로</button></div>`;
+    <div class="actions"><button class="ghost" id="btnAgain" type="button">이 감도로 한 번 더</button><button class="ghost" id="btnTrackFromResult" type="button">트래킹 연습</button><button class="ghost" id="btnShare" type="button">결과 이미지 저장</button><button class="ghost" id="btnBack" type="button">처음 화면으로</button></div>`;
   if (run) {
     $('btnRecSave').addEventListener('click', () => {
       recSaveWhenReady($('recMsg'), '저장하지 못했습니다. 브라우저의 다운로드 설정을 확인해 주세요.');
@@ -182,6 +183,8 @@ export function showResult() {
   });
   $('btnAgain').addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(); });
   $('btnLadderFromResult')?.addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(performance.now(), { ladder: true }); });
+  bindShare($('btnShare'), () => ({ eyebrow: `${g.name} · 8라운드 측정`, value: fmtSens(g, S.decision.value), caption: `감도 판정 · ${S.decision.status}`, accent: g.color,
+    stats: [['한 바퀴 거리', cm360(g, S.decision.value, dpi).toFixed(1) + ' cm'], ['마우스', dpi + ' DPI'], ['첫 클릭 명중률', aimSummary.totalFirstRate + '%'], ['명중 시간', aimSummary.totalTime ? (aimSummary.totalTime / 1000).toFixed(2) + '초' : '-'], ['에임 점수', aimSummary.lateScore + '점']] }));
   $('btnBack').addEventListener('click', () => { const v = S.decision.value; toMenu(); el.inSens.value = v; onInput(); });
   $('btnTrackFromResult').addEventListener('click', () => startTrack({ keep: true, sens: S.decision.value }));
   const clr = $('btnClearRuns');

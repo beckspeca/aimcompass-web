@@ -13,6 +13,8 @@ import { ladderValuesFor, ladderConditions, ladderSeries } from './ladder-run.js
 import { startTrack } from './tracking-run.js';
 import { fsEl, fsOk, enterFull, exitFull, requestLock } from './input.js';
 import { CAL, openCalib, calibFix, closeCalib } from './calib.js';
+import { DRILLS, closePractice, finishPractice, openPractice, startPractice } from './practice.js';
+import { showHistory } from './history.js';
 
 export function readCfg() {
   if (!el.cfgSize) return { ...DEFAULT_CFG };
@@ -92,6 +94,13 @@ export function buildMenu() {
   el.btnCalibClose.addEventListener('click', closeCalib);
   el.btnResume.addEventListener('click', () => requestLock());
   el.btnQuit.addEventListener('click', () => toMenu());
+  el.btnPracticeEnd.addEventListener('click', () => finishPractice());
+  el.practiceDrill.innerHTML = DRILLS.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+  el.btnPractice.addEventListener('click', openPractice);
+  el.btnPracticeClose.addEventListener('click', () => { closePractice(); el.btnPractice.focus(); });
+  el.btnPracticeGo.addEventListener('click', () => startPractice({ drill: el.practiceDrill.value, len: +el.practiceLen.value }));
+  el.practiceBox.addEventListener('keydown', e => { if (e.key === 'Escape') el.btnPracticeClose.click(); });
+  $('btnHistory').addEventListener('click', () => showHistory());
   if (el.btnMenuRecSave) el.btnMenuRecSave.addEventListener('click', () => {
     recSaveWhenReady(el.menuRecMsg, '저장하지 못했습니다.');
   });
@@ -169,7 +178,7 @@ function syncLadderButton(v) {
 export function onInput() {
   const v = readInputs();
   el.menuError.hidden = !v.err; el.menuError.textContent = v.err;
-  el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = !!v.err;
+  el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = el.btnPractice.disabled = !!v.err;
   syncLadderButton(v);
   el.rulerMark.hidden = !!v.err;
   if (v.err) { el.derived.textContent = ''; return; }

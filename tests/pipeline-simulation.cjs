@@ -30,10 +30,10 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
   await page.waitForSelector('#games button');
   for (const ratio of ratios) {
     const row = await page.evaluate(({ ratio, runs, V }) => {
-      const game = window.__aimfit.games.find(g => g.id === (V.game || 'valorant'));
+      const game = window.__aimcompass.games.find(g => g.id === (V.game || 'valorant'));
       let candidates = 0, right = 0, sum = 0, n = 0;
       for (let s = 1; s <= runs; s++) {
-        const out = window.__aimfit.simulate({ ...V, ideal: game.sens, start: +(game.sens * ratio).toFixed(game.dec), seed: 1000 * s + 7 });
+        const out = window.__aimcompass.simulate({ ...V, ideal: game.sens, start: +(game.sens * ratio).toFixed(game.dec), seed: 1000 * s + 7 });
         if (!out.result) continue;
         if (Number.isFinite(out.result.evidence.mean)) { sum += out.result.evidence.mean; n++; }
         if (out.result.candidate != null) { candidates++; if (Math.sign(out.start - out.result.candidate) === Math.sign(ratio - 1)) right++; }

@@ -8,6 +8,7 @@ import { selectGame, onInput } from './menu.js';
 import { startRun, fire } from './run.js';
 import { tick } from './loop.js';
 import { addMouse } from './input.js';
+import { startPractice } from './practice.js';
 
 // 손에 익은 감도(ideal)가 정해진 가상 사용자가 다른 감도(start)에서 시작했을 때 어디로 가는지 본다.
 // natural: 첫 움직임이 원래 못 미치는 정도(손버릇), noise: 표적마다 흔들리는 정도
@@ -60,7 +61,7 @@ export function simulate(o = {}) {
   const once = (start, cross) => {
     selectGame(base.id); el.inDpi.value = o.dpi || 800; el.inSens.value = start; onInput();
     G.last = t;
-    startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
+    if (o.practice) startPractice(o.practice); else startRun(t, { ...(cross ? { cross } : {}), ...(o.ladder ? { ladder: true } : {}), ...(o.cfg ? { cfg: o.cfg } : {}) });
     if (G.phase !== 'ready') throw new Error('시작하지 못했습니다: ' + el.menuError.textContent);
     // 손이 실제로 느끼는 감도: 마우스가 보낸 값 1당 도는 각도 (브라우저가 곱한 배율과 보정을 모두 거친 값)
     const felt = () => Math.log(S.k * OS * inK());
@@ -126,7 +127,7 @@ export function simulate(o = {}) {
       }
     }
     const m = Math.max(1, trk.n - trk.miss);
-    const result = G.phase !== 'result' ? null : S.ladderResult ? S.ladderResult : { ...S.decision, candidate: S.candidate, evidence: S.evidence, tendency: S.tendency };
+    const result = G.phase !== 'result' || S.practice ? null : S.ladderResult ? S.ladderResult : { ...S.decision, candidate: S.candidate, evidence: S.evidence, tendency: S.tendency };
     return {
       result,
       phase: G.phase, game: base.id, start: +(+start).toFixed(4), ideal, final: +S.sens.toFixed(4), ratio: +(S.sens / ideal).toFixed(3), vsStart: +(S.sens / start).toFixed(3),

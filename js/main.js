@@ -14,11 +14,14 @@ import { addMouse, evTime, fsEl, onFullChange, lockFailed, pauseRun, envParts, o
 import { CAL, openCalib, closeCalib, calibDown, calibUp, calibDone } from './calib.js';
 import { summarizeAimRun } from './dashboard.js';
 import { simulate } from './simulate.js';
+import { startPractice } from './practice.js';
+import { showHistory } from './history.js';
+import { drawShare } from './share.js';
 
 function boot() {
   try { initEngine(); } catch (e) {
     $('menu').querySelector('.lead').textContent = '이 브라우저에서 3D 화면(WebGL)을 켤 수 없습니다. 크롬이나 엣지의 하드웨어 가속 설정을 확인해 주세요.';
-    el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = $('btnLadder').disabled = true; return;
+    el.btnStart.disabled = el.btnTrack.disabled = $('btnControl').disabled = $('btnLadder').disabled = el.btnPractice.disabled = true; return;
   }
   buildMenu();
   document.addEventListener('pointerlockchange', onLockChange);
@@ -54,13 +57,13 @@ function boot() {
   G.last = performance.now();
   requestAnimationFrame(frame);
   // 자동 점검용 내부 접근. 주소에 ?debug 가 있을 때만 연다.
-  if (new URLSearchParams(location.search).has('debug')) window.__aimfit = {
+  if (new URLSearchParams(location.search).has('debug')) window.__aimcompass = {
     simulate, state: () => ({ phase: G.phase, prev: G.prev, locked: G.locked, rawInput: G.rawInput, inScale: G.inScale, arena: arena && arena.id, meshes: arena ? arena.group.children.length : 0, S,
       q: { mode: Q.mode, lv: Q.lv, want: Q.want, hz: Q.hz, gpu: Q.gpu, soft: Q.soft, lost: Q.lost, frozen: Q.frozen, pr: renderer.getPixelRatio(), shadow: !!(arena && arena.sun && arena.sun.castShadow) },
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
     viewShifted: () => !!(camera.view && camera.view.enabled), games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
     G, Q, QL, setQuality, resize, pauseRun, addMouse, fire, tick, env: envParts, REC, recStore, recExport, recSave, recSub,
-    startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
+    startPractice, showHistory, drawShare, startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
   };
 }
 boot();

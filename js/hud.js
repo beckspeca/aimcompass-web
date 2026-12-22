@@ -4,12 +4,15 @@ import { cm360, fmtSens, fmtExact } from './sens.js';
 import { benchmark } from './analysis.js';
 import { G, S, el } from './state.js';
 import { TRK_DRILLS, trkHud } from './tracking-run.js';
+import { practiceHud } from './practice.js';
 
 export function updateHud() {
   const g = S.game, sp = S.rounds[S.round];
   el.hudSens.textContent = fmtExact(g, S.sens) + (g.unit || '');
   el.hudCm.textContent = `${cm360(g, S.sens, S.dpi).toFixed(1)} cm / 360°`;
   if (S.comparison) { el.hudSens.textContent = '비공개'; el.hudCm.textContent = ''; }
+  el.hudCountLabel.textContent = S.trk || (S.practice && S.practice.len) ? '남은 시간' : S.practice ? '연습 시간' : '표적';
+  if (S.practice) { practiceHud(); return; }
   el.hudRound.textContent = `라운드 ${S.round + 1} / ${S.rounds.length} · ${sp.name}`;
   [...el.hudPips.children].forEach((li, i) => { li.className = i < S.round ? 'done' : i === S.round ? 'now' : ''; });
   if (S.trk) {

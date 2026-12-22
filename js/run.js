@@ -13,6 +13,7 @@ import { newTrial, planeOf, measure, shotAt, trialOut } from './trial.js';
 import { startComparison, endComparisonBlock } from './comparison.js';
 import { ladderValuesFor } from './ladder-run.js';
 import { trkFire } from './tracking-run.js';
+import { practiceTarget } from './practice.js';
 import { requestLock } from './input.js';
 import { updateHud, flashShot, showCard } from './hud.js';
 import { showResult } from './result.js';
@@ -145,6 +146,7 @@ export function closeTrial(now, hit) {
   out.peak = tr.peak ? +tr.peak.toFixed(1) : 0;
   out.how = tr.how || '';
   R.trials.push(out);
+  if (S.practice) practiceTarget(out);
   recClose(tr, now, hit);
   R.trial = null;
   if (R.trials.length >= R.spec.n) endRound(now);

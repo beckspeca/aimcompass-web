@@ -2,7 +2,7 @@
 import { $ } from './util.js';
 import { cm360, fmtSens, fmtPct } from './sens.js';
 import { benchmark, ladder, sensLimits } from './analysis.js';
-import { G, inK, S, APP_REV, el, store, saved } from './state.js';
+import { G, S, APP_REV, el, store, saved, CHROMIUM } from './state.js';
 import { recFinish } from './record.js';
 import { onInput, toMenu } from './menu.js';
 import { startRun } from './run.js';
@@ -12,7 +12,11 @@ export function ladderValuesFor({ game, sens, dpi }) {
   const [lo, hi] = sensLimits(game, dpi), cm = x => cm360(game, x, dpi);
   return ladder.values(sens, game.step, game.dec, x => x >= lo && x <= hi && benchmark.withinStudyRange(cm(sens), cm(x)));
 }
-export const ladderConditions = (fov, cfg) => JSON.stringify([fov, cfg.size, cfg.dist, cfg.speed, G.rawInput, inK()]);
+// 처음 화면에서는 마우스 고정 전이라 원래 값을 받는지 아직 모른다. 그때는 이 브라우저에서 예상되는 값으로 본다
+export function ladderConditions(fov, cfg) {
+  const raw = G.rawInput ?? CHROMIUM;
+  return JSON.stringify([fov, cfg.size, cfg.dist, cfg.speed, raw, raw ? 1 : G.inScale]);
+}
 
 // 같은 감도와 조건으로 잰, 아직 결론이 나지 않은 묶음
 export function ladderSeries(list, key) {

@@ -4,7 +4,7 @@
 @font-face { font-family: "Barlow Num"; font-weight: 700; font-display: swap; src: url("fonts/barlow-semi-condensed-latin-700-normal.woff2") format("woff2"); }
 
 :root {
-  --accent: #ffb020;          /* 고른 게임의 색 (app.js 가 넣는다) */
+  --accent: #ffb020;          /* 고른 게임의 색 (menu.js 가 넣는다) */
   --ink: #0d1116;             /* 바탕 */
   --text: #edf1f4;
   --muted: #9ba7b2;
@@ -27,7 +27,7 @@
   --under: #338ced;
   --band: rgba(79, 209, 161, .22);
   --grid: rgba(214, 230, 242, .1);
-  /* 화면 크기에 맞춘 배율과 그 안에서 본 화면 너비 (app.js 의 resize 가 넣는다) */
+  /* 화면 크기에 맞춘 배율과 그 안에서 본 화면 너비 (engine.js 의 resize 가 넣는다) */
   --ui: 1;
   --vw: 100vw;
   --hudw: 100vw;
@@ -46,7 +46,7 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--text); text-underline-offset: 3px; }
 :is(button, select, input, summary, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.panel, #result, #pause .box, #calib .box { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.panel, #result, #pause .box, #calib .box, #practiceBox .box { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 
 /* ── 단추와 입력 ── */
 .primary {
@@ -141,6 +141,8 @@ select:hover, .fields input:hover { border-color: var(--line-2); }
 .panel { width: min(500px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
 .panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 26px 30px 20px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 h1 { margin: 0; font: 700 29px/1.2 var(--num); letter-spacing: -.01em; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.title-row .ghost { flex: none; width: auto; }
 h1 em { font-style: normal; color: var(--accent); }
 .lead { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 .touch-note { margin: 12px 0 0; padding: 10px 13px; border-radius: var(--r); background: rgba(242, 184, 75, .12); color: #f4dcae; font-size: 13.5px; }
@@ -216,16 +218,18 @@ h2 { margin: 20px 0 9px; font-size: 14px; font-weight: 700; }
 .session span { color: #bcc6ce; font: 500 14px/1.4 var(--num); }
 
 /* ── 일시정지, DPI 확인 ── */
-#pause, #calib { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(8, 11, 14, .66); backdrop-filter: blur(4px); }
-#pause .box, #calib .box { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 26px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-2); }
-#pause h2, #calib h2 { margin: 0 0 6px; font-size: 23px; }
-#pause p, #calib p { margin: 0; color: var(--muted); }
-#pause .primary, #calib .primary { margin-top: 20px; }
-#pause .ghost, #calib .ghost { width: 100%; margin-top: 8px; }
+#pause, #calib, #practiceBox { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(8, 11, 14, .66); backdrop-filter: blur(4px); }
+#pause .box, #calib .box, #practiceBox .box { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 26px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-2); }
+#pause h2, #calib h2, #practiceBox h2 { margin: 0 0 6px; font-size: 23px; }
+#pause p, #calib p, #practiceBox p { margin: 0; color: var(--muted); }
+#pause .primary, #calib .primary, #practiceBox .primary { margin-top: 20px; }
+#pause .ghost, #calib .ghost, #practiceBox .ghost { width: 100%; margin-top: 8px; }
 #calib { z-index: 21; }
 #calib .box { width: min(440px, calc(100vw - 32px)); }
 #calib .calib-out { margin-top: 12px; color: var(--text); font-size: 17px; }
 #calib .calib-out small { color: var(--muted); font-size: 12.5px; }
+
+#practiceBox .cfg-grid { margin-top: 16px; }
 
 /* ── 결과 ── */
 #result { position: fixed; inset: 0; z-index: 15; overflow-y: auto; overscroll-behavior: contain; padding: 28px 16px; background: rgba(8, 11, 14, .7); }
@@ -330,11 +334,14 @@ th:last-child, td:last-child { padding-right: 0; }
 .dist-bar i { display: block; height: 100%; }
 .dash-coach { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: #c3ccd4; }
 .dash-coach b { color: var(--text); }
+.res-head + .dash-viz { margin-top: 24px; }
+.dash-viz + .tbl { margin-top: 14px; }
+.hist-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 
 /* 화질 낮음: 화면을 덮는 창의 뒤 흐림 효과도 끈다 */
-body.lowfx #pause, body.lowfx #calib { backdrop-filter: none; background: rgba(8, 11, 14, .82); }
+body.lowfx #pause, body.lowfx #calib, body.lowfx #practiceBox { backdrop-filter: none; background: rgba(8, 11, 14, .82); }
 
-/* app.js 의 STAGE_MIN 과 같은 너비 */
+/* engine.js 의 STAGE_MIN 과 같은 너비 */
 @media (max-width: 999.98px) {
   .stage { display: none; }
 }
@@ -343,7 +350,7 @@ body.lowfx #pause, body.lowfx #calib { backdrop-filter: none; background: rgba(8
   .panel-body { padding: 20px 16px 16px; }
   .dock { padding: 10px 16px 14px; }
   .cfg-foot { align-items: flex-start; }
-  .res-head, .compass, .dash-grid, .nextstep { grid-template-columns: 1fr; }
+  .res-head, .compass, .dash-grid, .hist-pair, .nextstep { grid-template-columns: 1fr; }
   .nextstep button { width: 100%; }
   .dash-cards { grid-template-columns: 1fr 1fr; }
   .dash-card:nth-child(odd) { padding-left: 0; border-left: 0; }
@@ -360,6 +367,7 @@ body.lowfx #pause, body.lowfx #calib { backdrop-filter: none; background: rgba(8
   .game { min-height: 44px; padding-block: 3px; }
   .dock { padding-block: 10px 12px; }
   .dock .primary { padding-block: 11px; }
+  .dock .ghost span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
