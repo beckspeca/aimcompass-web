@@ -1,9 +1,6 @@
-const { readFileSync } = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const source = readFileSync(path.join(__dirname, '../js/benchmark.js'), 'utf8');
-const benchmark = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+const { createAimBenchmark } = require('../js/benchmark.js');
+const { createSensitivityLadder } = require('../js/ladder.js');
+const benchmark = createAimBenchmark(-0.07, 0.02), ladder = createSensitivityLadder(benchmark);
 
 function randomFrom(seed) {
   return () => {
@@ -24,4 +21,4 @@ function makeBlocks(random, observation, model = benchmark) {
   });
 }
 
-module.exports = { benchmark, randomFrom, makeBlocks };
+module.exports = { benchmark, ladder, randomFrom, makeBlocks };

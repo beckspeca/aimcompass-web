@@ -1,12 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { createAimBenchmark } = require('../js/benchmark.js');
 
-const source = readFileSync(path.join(__dirname, '../js/benchmark.js'), 'utf8');
 const { sector, directionProfile, comparisonPlan, scoreBlock, compareBlocks } =
-  vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+  createAimBenchmark(-0.07, 0.02);
 
 test('각 방향의 화면 좌표를 같은 구간에 분류한다', () => {
   for (let i = 0; i < 8; i++) {
@@ -73,7 +70,7 @@ test('반복 우세, 속도와 정확도 엇갈림, 동률, 저적중, 순서 �
   assert.equal(compareBlocks([]), '자료 부족');
 });
 
-const { assessBaseline, candidateValue, decide } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+const { assessBaseline, candidateValue, decide } = createAimBenchmark(-0.07, 0.02);
 const trial = (direction, error, hit = true) => ({ direction, hit, rad: 1, primary: { D: 10, err: 10 * error } });
 function round(round, error, n = 16) {
   return { round, fps: 100, trials: Array.from({ length: n }, (_, i) => trial(i % 8, error)) };
@@ -170,7 +167,7 @@ test('정지 표적 적중 20개와 라운드당 유효 움직임 7개의 경계
 });
 
 test('후보가 20~80 cm 구간을 벗어나거나 더 멀어지면 비교하지 않는다', () => {
-  const { withinStudyRange, rangeNote, studyRange } = vm.runInNewContext(source + '\ncreateAimBenchmark(-0.07, 0.02)');
+  const { withinStudyRange, rangeNote, studyRange } = createAimBenchmark(-0.07, 0.02);
   assert.deepEqual([studyRange.min, studyRange.max], [20, 80]);
   assert.deepEqual([rangeNote(19.9), rangeNote(20), rangeNote(80), rangeNote(80.1)], ['fast', 'inside', 'inside', 'slow']);
   assert.equal(withinStudyRange(40, 44), true);    // 구간 안에서 이동
@@ -181,4 +178,23 @@ test('후보가 20~80 cm 구간을 벗어나거나 더 멀어지면 비교하지
   assert.equal(withinStudyRange(90, 86), true);
   assert.equal(withinStudyRange(90, 95), false);
   assert.equal(withinStudyRange(18, 21), true);
+});
+
+// 좌우 표적이 대부분인 배치: 오른쪽·왼쪽 8개씩, 대각선 둘에 3개씩
+const sideRound = (r, errOf) => ({ round: r, fps: 100, trials: [0,0,0,0,0,0,0,0,4,4,4,4,4,4,4,4,1,1,1,3,3,3].map((d, i) => trial(d, errOf(d, i))) });
+const horizontal = { horizontal: true };
+
+test('좌우 배치에서는 양쪽 절반이 모두 같은 쏠림일 때만 후보를 만든다', () => {
+  // 대각선 방향이 표를 못 채워도(3개 중 1개가 범위 안) 양쪽 절반의 쏠림이 분명하면 후보가 된다
+  const noisyDiagonals = [1, 2, 7].map(r => sideRound(r, (d, i) => d % 2 ? (i % 3 ? 0.12 : 0.02) : 0.1));
+  assert.equal(assessBaseline(noisyDiagonals).sign, 0);
+  const e = assessBaseline(noisyDiagonals, horizontal);
+  assert.equal(e.halves, 2);
+  assert.equal(e.sign, 1);
+  // 오른쪽으로 갈 때만 지나치는 손버릇은 라운드 평균이 범위를 벗어나도 감도 문제로 보지 않는다
+  const lean = [1, 2, 7].map(r => sideRound(r, d => d === 4 || d === 3 ? 0 : 0.25));
+  const one = assessBaseline(lean, horizontal);
+  assert.equal(one.halves, 1);
+  assert.equal(one.sign, 0);
+  assert.equal(assessBaseline([1, 2, 7].map(r => sideRound(r, () => 0)), horizontal).sign, 0);
 });

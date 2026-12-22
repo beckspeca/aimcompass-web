@@ -1,7 +1,5 @@
-'use strict';
-
 // Positive yaw points right, positive pitch points up.
-function createAimBenchmark(lowBias, highBias) {
+export function createAimBenchmark(lowBias, highBias) {
   const directions = ['오른쪽', '오른쪽 위', '위', '왼쪽 위', '왼쪽', '왼쪽 아래', '아래', '오른쪽 아래'];
   const blindRules = Object.freeze({ targets: 11, minHits: 9, winsPerPair: 7, totalWins: 15 });
   // 판정에 쓰는 허용 범위. 화면 문구와 라운드 메모도 이 값을 쓴다.
@@ -44,7 +42,10 @@ function createAimBenchmark(lowBias, highBias) {
 
   // Score the completed baseline once. Within a round, repeated targets are
   // correlated, so the interval uses round means as its observations.
-  function assessBaseline(rounds) {
+  // horizontal: 좌우 표적이 대부분인 배치(전술 게임). 위아래와 대각선은 표본이 3개 안팎이라 한 번만 어긋나도 방향 표를 잃는다.
+  // 그래서 8방향 중 4방향을 채우는 대신, 표본이 많은 왼쪽 절반과 오른쪽 절반이 각각 같은 쏠림인지 보고 8방향은 2방향만 요구한다.
+  // 두 절반이 모두 필요하므로 한쪽으로 갈 때만 지나치는 손버릇은 후보가 되지 않는다.
+  function assessBaseline(rounds, { horizontal = false } = {}) {
     const byRound = [];
     let totalTargets = 0, totalHits = 0;
     for (const r of rounds) {
@@ -68,7 +69,7 @@ function createAimBenchmark(lowBias, highBias) {
       for (const s of entry.samples) groups[s.dir].push({ r, error: s.error });
     }
     const covered = groups.filter(g => g.length >= 3 && new Set(g.map(s => s.r)).size >= 2);
-    const evidence = { rounds: n, hits, directions: covered.length, supporting: 0, totalTargets, totalHits, conflict: false, interval: null, sign: 0 };
+    const evidence = { rounds: n, hits, directions: covered.length, supporting: 0, halves: 0, totalTargets, totalHits, conflict: false, interval: null, sign: 0 };
     const result = (status, reason, sign = 0) => ({ ...evidence, status, reason, sign });
     if (n < 2 || hits < 20 || covered.length < 4) return result('데이터 부족',
       `유효 라운드 ${n}회, 정지 표적 적중 ${hits}개, 반복 측정한 방향 ${covered.length}개입니다. 최소 2라운드, 20개 적중, 4방향이 필요합니다.`);
@@ -90,14 +91,26 @@ function createAimBenchmark(lowBias, highBias) {
       return votes.length >= Math.max(3, Math.ceil(0.75 * g.length)) && new Set(votes.map(v => v.r)).size >= 2;
     };
     evidence.supporting = sign ? covered.filter(g => agrees(g, sign)).length : 0;
+    // 절반은 표본이 많으므로 표 75% 대신 평균의 한쪽 95% 하한이 허용 범위를 벗어나는지로 본다. 과반의 표도 같은 쪽이어야 한다.
+    const halfAgrees = (g, sideWanted) => {
+      if (g.length < 8 || new Set(g.map(s => s.r)).size < 2) return false;
+      const m = g.reduce((sum, s) => sum + s.error, 0) / g.length;
+      const e = Math.sqrt(g.reduce((sum, s) => sum + (s.error - m) ** 2, 0) / (g.length * (g.length - 1)));
+      return side(m - sideWanted * 1.75 * e) === sideWanted && countSide(g, sideWanted).length > g.length / 2;
+    };
+    const halves = [[7, 0, 1], [3, 4, 5]].map(dirs => dirs.flatMap(i => groups[i]));
+    evidence.halves = sign ? halves.filter(g => halfAgrees(g, sign)).length : 0;
+    const enoughDirections = horizontal ? evidence.halves === 2 && evidence.supporting >= 2 : evidence.supporting >= 4;
     const strong = wanted => byRound.some(r => side(r.mean) === wanted) || groups.some(g =>
       countSide(g, wanted).length >= Math.max(3, Math.ceil(0.75 * g.length)));
     evidence.conflict = strong(1) && strong(-1);
     if (evidence.conflict) return result('유지', '반대쪽으로 쏠린 라운드나 표적 방향이 있어 전체 감도를 유지합니다.');
     if (!sign || side(mean - half) !== sign || side(mean + half) !== sign)
       return result('유지', '라운드 평균 오차의 95% 추정 구간이 허용 범위(−9%~+4%)와 겹칩니다.');
-    if (evidence.supporting < 4 || byRound.filter(r => side(r.mean) === sign).length < 2)
-      return result('유지', `같은 쪽으로 반복해서 치우친 방향이 ${evidence.supporting}개입니다. 4방향과 2라운드에서 일치해야 합니다.`);
+    if (!enoughDirections || byRound.filter(r => side(r.mean) === sign).length < 2)
+      return result('유지', horizontal
+        ? `같은 쪽으로 반복해서 치우친 방향이 ${evidence.supporting}개, 좌우 절반 중 ${evidence.halves}곳입니다. 왼쪽과 오른쪽 모두, 그리고 2방향 이상과 2라운드에서 일치해야 합니다.`
+        : `같은 쪽으로 반복해서 치우친 방향이 ${evidence.supporting}개입니다. 4방향과 2라운드에서 일치해야 합니다.`);
     return result('유지', '여러 방향에서 같은 쏠림이 반복됐습니다. 변경 여부는 블라인드 비교에서 확인합니다.', sign);
   }
 
@@ -126,22 +139,26 @@ function createAimBenchmark(lowBias, highBias) {
 
   // Each setting sees all eight directions twice, plus six distinct extras.
   // Extras use the other distance and radius in that direction.
+  function buildTargets(rep, rotation, distance, size, random) {
+    const extra = [0, 3, 6].map(offset => (rotation + 4 * rep + offset) % 8);
+    const order = [...directions.keys(), ...extra];
+    const targets = order.map((direction, id) => {
+      const wide = ((direction + rep) % 2 === 0) !== (id >= 8);
+      const angle = direction * Math.PI / 4, d = distance * (wide ? 1 : 0.55);
+      return { id, direction, yaw: d * Math.cos(angle) / Math.cos(12 * Math.PI / 180), pitch: 12 + d * Math.sin(angle), rad: (wide ? 1.25 : 0.75) * size };
+    });
+    for (let i = targets.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [targets[i], targets[j]] = [targets[j], targets[i]];
+    }
+    return targets;
+  }
+
   function comparisonPlan(values, distance, size, timeout, random = Math.random) {
     const first = random() < 0.5 ? 0 : 1;
     const rotation = Math.floor(random() * 8);
     return [first, 1 - first, 1 - first, first].map((slot, block) => {
-      const rep = Math.floor(block / 2);
-      const extra = [0, 3, 6].map(offset => (rotation + 4 * rep + offset) % 8);
-      const order = [...directions.keys(), ...extra];
-      const targets = order.map((direction, id) => {
-        const wide = ((direction + rep) % 2 === 0) !== (id >= 8);
-        const angle = direction * Math.PI / 4, d = distance * (wide ? 1 : 0.55);
-        return { id, direction, yaw: d * Math.cos(angle) / Math.cos(12 * Math.PI / 180), pitch: 12 + d * Math.sin(angle), rad: (wide ? 1.25 : 0.75) * size };
-      });
-      for (let i = targets.length - 1; i > 0; i--) {
-        const j = Math.floor(random() * (i + 1));
-        [targets[i], targets[j]] = [targets[j], targets[i]];
-      }
+      const targets = buildTargets(Math.floor(block / 2), rotation, distance, size, random);
       return { slot, sens: values[slot], name: '감도 비교', n: targets.length, targets, timeout };
     });
   }
@@ -206,5 +223,5 @@ function createAimBenchmark(lowBias, highBias) {
       && pairs[0].wins[legacy] + pairs[1].wins[legacy] >= blindRules.totalWins;
     return { legacy, pairs, winner: repeated ? legacy : '우열 보류' };
   }
-  return { blindRules, studyRange, withinStudyRange, rangeNote, band, candidateCap, capFor, sector, directionProfile, assessBaseline, candidateValue, decide, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
+  return { blindRules, studyRange, withinStudyRange, rangeNote, band, candidateCap, capFor, sector, directionProfile, assessBaseline, candidateValue, decide, buildTargets, comparisonPlan, scoreBlock, compareBlocks, comparePaired };
 }

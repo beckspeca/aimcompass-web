@@ -1,7 +1,5 @@
-'use strict';
-
 // 이동 표적의 경로, 시간 가중 측정값, 구간별 결과 해석.
-function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
+export function createTrackingModel({ clamp, wrap180, angDist, RAD }) {
   const TRK_GRACE = 800;   // 시작 직후 조준점을 표적에 가져가는 시간(ms)은 기록하지 않는다
   const TRK_DRILLS = [
     { name: '느린 추적', desc: '천천히 좌우로 움직이는 표적을 조준점으로 계속 따라가세요.', V: 10, dur: 14000 },

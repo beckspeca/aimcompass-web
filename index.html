@@ -3,14 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>감도 찾기 3D · 마우스 감도 자동 찾기</title>
-<meta name="description" content="AimCompass 웹판. 3D 연습장에서 첫 조준의 쏠림을 측정하고, 시작 감도와 후보를 블라인드로 비교해 게임 감도를 바꿀지 판단합니다.">
+<title>AimCompass · 마우스 감도 측정</title>
+<meta name="description" content="3D 연습장에서 첫 조준의 쏠림을 측정하고, 시작 감도와 후보를 블라인드로 비교해 게임 감도를 바꿀지 판단합니다.">
 <meta name="theme-color" content="#0b0d11">
 <meta property="og:type" content="website">
-<meta property="og:title" content="감도 찾기 3D · AimCompass 웹판">
+<meta property="og:title" content="AimCompass · 마우스 감도 측정">
 <meta property="og:description" content="8라운드 측정과 블라인드 비교로 마우스 감도를 바꿀지 판단합니다. 기록은 브라우저에만 보관합니다.">
 <meta property="og:url" content="https://beckspeca.github.io/aimcompass-web/">
-<link rel="stylesheet" href="css/style.css?v=a8a86770c9">
+<link rel="stylesheet" href="css/style.css?v=09f67d96d0">
+<!-- modules: npm run stamp 이 채운다 -->
+<script type="importmap">
+{
+ "imports": {
+  "./js/analysis.js": "./js/analysis.js?v=6d32bf8efe",
+  "./js/arenas.js": "./js/arenas.js?v=b9ea255e10",
+  "./js/benchmark.js": "./js/benchmark.js?v=0db0d5e961",
+  "./js/calib.js": "./js/calib.js?v=51b29ee660",
+  "./js/comparison.js": "./js/comparison.js?v=883ce02002",
+  "./js/dashboard.js": "./js/dashboard.js?v=8f9a3f4ca5",
+  "./js/engine.js": "./js/engine.js?v=c4bbb164d2",
+  "./js/games.js": "./js/games.js?v=4e3153d621",
+  "./js/history.js": "./js/history.js?v=f7ebe9ce0e",
+  "./js/hud.js": "./js/hud.js?v=43aee8ed26",
+  "./js/input.js": "./js/input.js?v=d0534601d0",
+  "./js/ladder-run.js": "./js/ladder-run.js?v=86ccc19f83",
+  "./js/ladder.js": "./js/ladder.js?v=53e3a2a319",
+  "./js/loop.js": "./js/loop.js?v=c4afea5ef1",
+  "./js/main.js": "./js/main.js?v=799e21a014",
+  "./js/menu.js": "./js/menu.js?v=b33281f6e5",
+  "./js/practice.js": "./js/practice.js?v=2884863ebf",
+  "./js/record.js": "./js/record.js?v=8c01c24806",
+  "./js/result.js": "./js/result.js?v=a6902c8ebd",
+  "./js/rounds.js": "./js/rounds.js?v=de6b5cc7da",
+  "./js/run.js": "./js/run.js?v=191a0c6b75",
+  "./js/sens.js": "./js/sens.js?v=196a236d99",
+  "./js/share.js": "./js/share.js?v=3eaa3e697e",
+  "./js/simulate.js": "./js/simulate.js?v=7acc53fbbb",
+  "./js/sound.js": "./js/sound.js?v=e22eb29188",
+  "./js/state.js": "./js/state.js?v=b3cd3203db",
+  "./js/tracking-run.js": "./js/tracking-run.js?v=19234453b9",
+  "./js/tracking.js": "./js/tracking.js?v=5035ff6094",
+  "./js/trial.js": "./js/trial.js?v=c2b13e1cb1",
+  "./js/util.js": "./js/util.js?v=555ca55216",
+  "./js/vendor/three.min.js": "./js/vendor/three.min.js?v=18462ea763"
+ }
+}
+</script>
+<link rel="modulepreload" href="js/analysis.js?v=6d32bf8efe">
+<link rel="modulepreload" href="js/arenas.js?v=b9ea255e10">
+<link rel="modulepreload" href="js/benchmark.js?v=0db0d5e961">
+<link rel="modulepreload" href="js/calib.js?v=51b29ee660">
+<link rel="modulepreload" href="js/comparison.js?v=883ce02002">
+<link rel="modulepreload" href="js/dashboard.js?v=8f9a3f4ca5">
+<link rel="modulepreload" href="js/engine.js?v=c4bbb164d2">
+<link rel="modulepreload" href="js/games.js?v=4e3153d621">
+<link rel="modulepreload" href="js/history.js?v=f7ebe9ce0e">
+<link rel="modulepreload" href="js/hud.js?v=43aee8ed26">
+<link rel="modulepreload" href="js/input.js?v=d0534601d0">
+<link rel="modulepreload" href="js/ladder-run.js?v=86ccc19f83">
+<link rel="modulepreload" href="js/ladder.js?v=53e3a2a319">
+<link rel="modulepreload" href="js/loop.js?v=c4afea5ef1">
+<link rel="modulepreload" href="js/main.js?v=799e21a014">
+<link rel="modulepreload" href="js/menu.js?v=b33281f6e5">
+<link rel="modulepreload" href="js/practice.js?v=2884863ebf">
+<link rel="modulepreload" href="js/record.js?v=8c01c24806">
+<link rel="modulepreload" href="js/result.js?v=a6902c8ebd">
+<link rel="modulepreload" href="js/rounds.js?v=de6b5cc7da">
+<link rel="modulepreload" href="js/run.js?v=191a0c6b75">
+<link rel="modulepreload" href="js/sens.js?v=196a236d99">
+<link rel="modulepreload" href="js/share.js?v=3eaa3e697e">
+<link rel="modulepreload" href="js/simulate.js?v=7acc53fbbb">
+<link rel="modulepreload" href="js/sound.js?v=e22eb29188">
+<link rel="modulepreload" href="js/state.js?v=b3cd3203db">
+<link rel="modulepreload" href="js/tracking-run.js?v=19234453b9">
+<link rel="modulepreload" href="js/tracking.js?v=5035ff6094">
+<link rel="modulepreload" href="js/trial.js?v=c2b13e1cb1">
+<link rel="modulepreload" href="js/util.js?v=555ca55216">
+<link rel="modulepreload" href="js/vendor/three.min.js?v=18462ea763">
+<!-- /modules -->
 </head>
 <body>
 <canvas id="view" aria-label="3D 연습장"></canvas>
@@ -29,7 +99,7 @@
     <ol id="hudPips" aria-hidden="true"></ol>
   </div>
   <div class="chip right">
-    <small>표적</small>
+    <small id="hudCountLabel">표적</small>
     <b id="hudCount">-</b>
     <span id="hudAcc"></span>
   </div>
@@ -41,7 +111,7 @@
 <section id="menu">
   <div class="panel">
     <div class="panel-body">
-      <h1>감도 찾기 <em>3D</em></h1>
+      <div class="title-row"><h1>Aim<em>Compass</em></h1><button id="btnHistory" class="ghost sm" type="button">기록 추이</button></div>
       <p class="lead">첫 조준이 표적을 지나치는지, 못 미치는지 재서 지금 감도를 유지할지 바꿀지 알려 드립니다.</p>
       <p class="touch-note" id="touchNote" hidden>측정에는 마우스가 필요합니다. PC의 크롬이나 엣지에서 이 주소를 열어 주세요. 여기서는 설정과 회전 거리만 확인할 수 있습니다.</p>
 
@@ -199,6 +269,8 @@
       <button id="btnStart" class="primary" type="button"><b>감도 측정 시작</b><span id="startMeta"></span></button>
       <div class="dock-row">
         <button id="btnTrack" class="ghost" type="button"><b>트래킹 연습</b><span>약 1분</span></button>
+        <button id="btnPractice" class="ghost" type="button"><b>자유 연습</b><span>과제와 시간 고르기</span></button>
+        <button id="btnLadder" class="ghost" type="button"><b>위아래 감도 비교</b><span id="ladderMeta">±10%</span></button>
         <button id="btnControl" class="ghost" type="button"><b>측정 편차 확인</b><span>같은 감도로 44개</span></button>
       </div>
     </div>
@@ -218,8 +290,24 @@
     <h2>일시정지</h2>
     <p id="pauseMsg">계속하면 새 표적부터 다시 나옵니다.</p>
     <button id="btnResume" class="primary" type="button">계속하기</button>
+    <button id="btnPracticeEnd" class="ghost" type="button" hidden>여기까지 결과 보기</button>
     <button id="btnFull" class="ghost" type="button">전체 화면 켜기</button>
     <button id="btnQuit" class="ghost" type="button">그만두고 처음으로</button>
+  </div>
+</section>
+
+<section id="practiceBox" role="dialog" aria-modal="true" aria-labelledby="practiceTitle" hidden>
+  <div class="box">
+    <h2 id="practiceTitle">자유 연습</h2>
+    <p>과제 하나를 골라 원하는 만큼 쏩니다. 감도 판정에는 쓰지 않습니다.</p>
+    <div class="cfg-grid">
+      <label>과제 <select id="practiceDrill"></select></label>
+      <label>시간 <select id="practiceLen">
+        <option value="60">1분</option><option value="180">3분</option><option value="300">5분</option><option value="0">멈출 때까지</option>
+      </select></label>
+    </div>
+    <button id="btnPracticeGo" class="primary" type="button">연습 시작</button>
+    <button id="btnPracticeClose" class="ghost" type="button">닫기</button>
   </div>
 </section>
 
@@ -239,9 +327,6 @@
   <div class="sheet" id="resultSheet"></div>
 </section>
 
-<script src="js/vendor/three.min.js"></script>
-<script src="js/benchmark.js?v=2a5a3f3a4b"></script>
-<script src="js/tracking.js?v=263f4b75ee"></script>
-<script src="js/app.js?v=8397ad0654"></script>
+<script type="module" src="js/main.js?v=799e21a014" onerror="document.body.innerHTML='&lt;p style=&quot;padding:40px&quot;&gt;페이지를 불러오지 못했습니다. 새로고침해 주세요.&lt;/p&gt;'"></script>
 </body>
 </html>
