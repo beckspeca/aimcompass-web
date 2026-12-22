@@ -17,7 +17,9 @@
 | Aimlabs+ Universal Sensitivity Finder | 과제별로 감도를 바꾸며 반복 성과를 비교합니다. [공식 소개](https://www.youtube.com/watch?v=9tSe_PUfCok) | 추천 후보를 원래 설정과 비교할 때 표적의 방향·거리·크기를 맞추고 사용 순서를 교대합니다. |
 | SteelSeries 3D Aim Trainer | Aerox 3 Wireless Gen 2와 연결해 선택한 게임의 감도를 찾고 다른 게임으로 변환합니다. [공식 안내](https://support.steelseries.com/hc/en-us/articles/44880490960525-3D-Aim-Trainer-Sensitivity-Tools) | 기존 게임 선택과 회전 거리 환산을 유지합니다. 환산값은 같은 물리적 회전 거리 기준입니다. |
 
-## 감도를 바꾸는 기준 (6.16)
+## 감도를 바꾸는 기준 (6.17)
+
+6.17은 화면만 바꿨습니다. 판정을 쉬운 말로 풀어 맨 위에 적고 수치로 된 까닭은 판정 근거로 옮겼습니다. 결과마다 다음에 할 일을 하나 보여 주고, 처음 화면은 모으다 만 비교가 있거나 새 감도로 바꾼 지 며칠이 지났을 때 알립니다. 방향별·라운드별 기록은 접어 두었고, 8라운드 감도가 늘 같아 평평하던 감도 그래프는 뺐습니다.
 
 6.16은 8라운드 판정, 블라인드 비교, 위아래 비교의 기준을 바꾸지 않았습니다. 후보가 블라인드 비교에서 확인되지 않았을 때 이어서 하는 넓은 감도 비교를 더했습니다. 화면 지연이나 낮은 적중으로 성립하지 않은 블라인드 비교는 다시 할 수 있습니다.
 
@@ -158,7 +160,7 @@
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `npm test` | 판정·트래킹·백업 로직 회귀 검사와 `index.html`의 `?v=` 값 확인 |
+| `npm test` | 판정·트래킹·백업·안내 문구 로직 회귀 검사와 `index.html`의 `?v=` 값 확인 |
 | `npm run test:browser` | Chromium에서 첫 화면을 열고 가상 사용자로 8라운드를 결과 화면까지 실행 (`npm install`과 `npx playwright install chromium` 필요) |
 | `npm run stamp` | CSS나 JS를 고친 뒤 `index.html`의 `?v=` 값과 모듈 목록을 내용 해시로 갱신 |
 | `npm run vendor` | three.js에서 쓰는 부분만 `js/vendor/three.min.js`로 다시 묶고 `stamp`까지 실행 (three 버전을 올리거나 새 `THREE.*`를 쓸 때) |
@@ -167,7 +169,7 @@ GitHub Actions가 `main` 푸시와 PR마다 위 두 검사를 실행합니다. �
 
 가상 기록 비교는 6.9 커밋을 포함한 Git 체크아웃에서 `node tests/compare-simulation.cjs`로 재현합니다.
 
-코드는 빌드 없이 브라우저가 바로 읽는 ES 모듈입니다. 시작점은 `js/main.js`이고, 판정 계산은 `benchmark.js`·`ladder.js`·`tracking.js`·`analysis.js`, 표적 하나의 측정은 `trial.js`, 진행은 `run.js`·`comparison.js`·`ladder-run.js`·`tracking-run.js`·`practice.js`, 백업은 `backup.js`, 화면은 `engine.js`·`arenas.js`·`hud.js`·`result.js`·`history.js`에 있습니다. 여러 모듈이 함께 쓰는 상태는 `state.js`에 모았습니다. 모듈은 `file://`로 열리지 않으니 로컬에서는 `npx serve` 같은 정적 서버로 여세요.
+코드는 빌드 없이 브라우저가 바로 읽는 ES 모듈입니다. 시작점은 `js/main.js`이고, 판정 계산은 `benchmark.js`·`ladder.js`·`tracking.js`·`analysis.js`, 표적 하나의 측정은 `trial.js`, 진행은 `run.js`·`comparison.js`·`ladder-run.js`·`tracking-run.js`·`practice.js`, 백업은 `backup.js`, 판정 문구와 다음에 할 일은 `advice.js`, 화면은 `engine.js`·`arenas.js`·`hud.js`·`result.js`·`history.js`에 있습니다. 여러 모듈이 함께 쓰는 상태는 `state.js`에 모았습니다. 모듈은 `file://`로 열리지 않으니 로컬에서는 `npx serve` 같은 정적 서버로 여세요.
 
 브라우저에 저장하는 키는 이름을 통일하기 전의 `aimfit.*`를 그대로 씁니다. 바꾸면 지난 기록이 이어지지 않습니다.
 

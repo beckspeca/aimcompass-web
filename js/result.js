@@ -12,8 +12,10 @@ import { startComparison } from './comparison.js';
 import { startTrack } from './tracking-run.js';
 import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
-import { summarizeAimRun, renderAimDashboard, drawChart } from './dashboard.js';
-import { wideValuesFor } from './ladder-run.js';
+import { summarizeAimRun, renderAimDashboard } from './dashboard.js';
+import { ladderValuesFor, wideValuesFor } from './ladder-run.js';
+import { resultNext, verdictText } from './advice.js';
+import { startPractice } from './practice.js';
 import { bindShare } from './share.js';
 import { KEEP } from './backup.js';
 
@@ -57,12 +59,27 @@ export function bindWide(s) {
   });
 }
 
+export const plainVerdict = s => verdictText({ ...s.decision, value: fmtSens(s.game, s.decision.value), evidence: s.evidence, candidate: s.candidate, winner: s.blind?.winner, band: benchmark.band });
+
+// 비교를 권하는 안내가 없을 때에도 다음에 할 일을 하나 보여 준다
+function renderNext(d) {
+  const box = $('nextPlain'), busy = !$('nextStep').hidden || $('nextWide').innerHTML || ($('nextLadder') && d.status === '유지');
+  if ($('nextLadder')) $('nextLadder').hidden = d.status !== '유지';
+  const here = { game: S.game, sens: d.value, dpi: S.dpi };
+  const n = busy ? null : resultNext({ status: d.status, evidence: S.evidence, value: fmtSens(S.game, d.value), slow: S.jams > 0 || S.hist.some(h => h.note === 'fps'), canLadder: ladderValuesFor(here).some((v, i) => i && v != null) });
+  const go = { again: ['다시 재기', () => $('btnAgain').click()], ladder: ['위아래 감도 비교', () => { el.inSens.value = d.value; onInput(); startRun(performance.now(), { ladder: true }); }],
+    practice: ['자유 연습', () => { el.inSens.value = d.value; onInput(); startPractice({ drill: 'mix', len: 60 }); }] }[n?.act];
+  box.innerHTML = !n ? '' : `<div class="nextstep"><div><b>다음에 할 일: ${n.title}</b><p>${n.body}</p></div>${go ? `<button class="primary" type="button">${go[0]}</button>` : ''}</div>`;
+  if (go) box.querySelector('button').addEventListener('click', go[1]);
+}
+
 export function renderDecision() {
   const g = S.game, start = S.cross?.start ?? S.startSens, d = S.decision;
   $('decisionStatus').textContent = d.status;
   $('decisionStatus').dataset.s = d.status === '변경 권장' ? 'change' : d.status === '유지' ? 'keep' : 'lack';
   $('decisionValue').textContent = fmtSens(g, d.value);
-  $('decisionReason').textContent = d.reason;
+  $('decisionReason').textContent = plainVerdict(S);
+  $('decisionWhy').textContent = d.reason;
   $('decisionCm').textContent = cm360(g, d.value, S.dpi).toFixed(1) + ' cm';
   $('decisionEdpi').textContent = (S.dpi * d.value).toFixed(1);
   $('decisionChange').textContent = fmtPct((d.value / start - 1) * 100, 1);
@@ -82,7 +99,7 @@ export function renderDecision() {
   }).join('');
   const last = $('currentHistory');
   if (last) last.textContent = fmtSens(g, d.value) + ' · ' + d.status;
-  drawChart($('viz'), g, S.hist, d.value, d.reason, d.status === '변경 권장' ? '추천' : '유지');
+  renderNext(d);
 }
 
 export function showResult() {
@@ -149,23 +166,25 @@ export function showResult() {
       <p>같은 표적 ${4 * benchmark.blindRules.targets}개로 시작 감도와 후보를 번갈아 써 봅니다. 후보가 두 번 모두 앞서면 변경을 권합니다.</p></div>
       <button class="primary" type="button" id="btnCompare">블라인드 비교 시작</button>
       <button class="ghost" type="button" id="btnCross">후보로 8라운드 더 재기</button></div>
-    <div id="nextWide"></div>
+    <div id="nextWide"></div><div id="nextPlain"></div>
     ${S.candidate == null && S.tendency.sign ? `<div class="nextstep" id="nextLadder"><div><b>작은 ${S.tendency.sign > 0 ? '지나침' : '못 미침'}이 ${S.tendency.n}번 되풀이됐습니다</b>
       <p>같은 감도로 잰 ${S.tendency.n}번의 평균은 ${fmtPct(S.tendency.mean * 100, 1)}입니다. 한 번으로는 판정하기 어려운 크기라, 위아래 감도를 가리고 비교해 ${S.tendency.sign > 0 ? '낮은' : '높은'} 감도가 더 빠른지 확인해 보세요.</p></div>
       <button class="primary" type="button" id="btnLadderFromResult">위아래 감도 비교</button></div>` : ''}
     <h3 class="sec">판정 근거</h3>
     ${biasMeter(ev.mean, ev.interval)}
+    <p id="decisionWhy"></p>
     <p>${X ? '원래 시작 감도' : '시작 감도'} ${fmtSens(g,start)}${S.candidate == null ? '' : ' · 비교 후보 ' + fmtSens(g,S.candidate) + ' · 같은 쏠림 ' + ev.supporting + '방향'}</p>
     <p class="fine">${evidenceLine}</p>
     <p class="fine">${rangeText(cm360(g, start, dpi))}${S.candidate == null ? '' : ' 최근에 감도나 마우스를 바꿨다면 손이 적응하는 동안 쏠림이 크게 나옵니다. 며칠 쓴 설정에서 잰 결과일 때 후보를 비교하세요.'}</p>
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
+    <div id="aimDash"></div>
+    <details class="fold" id="foldDetail"><summary>방향별, 라운드별 기록</summary><div class="fold-body">
     <div class="sec-row"><h3 class="sec">8방향 첫 조준</h3>
     <label class="pick">측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label></div>
     <div class="compass"><div id="directionChart"></div><div id="directionTable" class="tbl"></div></div>
     <p class="fine">정지 표적의 첫 조준 오차 중앙값을 표시합니다. 양수는 지나침, 음수는 못 미침입니다. 방향별 중앙값은 유효 움직임 3개부터 표시합니다.</p>
-    <div id="aimDash"></div>
     <h3 class="sec">라운드별 기록</h3><div class="tbl"><table><thead><tr><th>라운드</th><th>쓴 감도</th><th>명중</th><th>첫 클릭 명중</th><th>첫 움직임</th><th>관찰</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="viz" id="viz"></div>
+    </div></details>
     ${runsHtml}
     ${g.custom ? '' : '<h3 class="sec">같은 회전 거리의 다른 게임 설정</h3><div class="conv" id="decisionConversions"></div>'}
     ${recHtml}

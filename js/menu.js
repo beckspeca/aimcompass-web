@@ -2,13 +2,14 @@
 import { GAMES, gameById } from './games.js';
 import { clamp, $ } from './util.js';
 import { cm360 } from './sens.js';
-import { TUNE, benchmark, sensLimits, rangeText } from './analysis.js';
+import { TUNE, benchmark, ladder, sensLimits, rangeText } from './analysis.js';
 import { DEFAULT_CFG, normCfg, isDefaultCfg, makeCrosshairUrl, roundsFor, targetColorOf } from './rounds.js';
 import { Q, setQuality, setFov, setTargetColor, placeTarget, setPhase } from './engine.js';
 import { buildArena } from './arenas.js';
 import { G, setS, APP_REV, el, store, saved, adoptSaved } from './state.js';
 import { recStore, syncMenuRec, recSaveWhenReady } from './record.js';
 import { startRun } from './run.js';
+import { changedAt, menuNext } from './advice.js';
 import { ladderChoice } from './ladder-run.js';
 import { startTrack } from './tracking-run.js';
 import { fsEl, fsOk, enterFull, exitFull, requestLock } from './input.js';
@@ -69,6 +70,7 @@ export function buildMenu() {
   el.btnStart.addEventListener('click', () => startRun());
   el.btnTrack.addEventListener('click', () => startTrack());
   $('btnControl').addEventListener('click', () => startRun(performance.now(), { control: true }));
+  $('menuNext').querySelector('button').addEventListener('click', () => $('btnLadder').click());
   $('btnLadder').addEventListener('click', () => startRun(performance.now(), { ladder: true }));
   el.optSound.checked = saved.sound !== false; G.soundOn = el.optSound.checked;
   el.optSound.addEventListener('change', () => { G.soundOn = el.optSound.checked; saved.sound = G.soundOn; store.save(saved); });
@@ -173,6 +175,9 @@ function syncLadderButton(v) {
   const pick = v.err ? null : ladderChoice(v, readCfg()), arms = pick ? pick.values.slice(1).filter(x => x != null) : [], n = pick ? pick.series.length : 0;
   $('btnLadder').disabled = !arms.length;
   $('ladderName').textContent = pick?.wide ? '넓은 감도 비교' : '위아래 감도 비교';
+  const next = !arms.length ? null : menuNext({ name: $('ladderName').textContent, series: pick.series, change: changedAt(saved.games?.[v.game.id] || {}, v.sens, v.dpi), now: Date.now(), ...ladder.rules });
+  $('menuNext').hidden = !next;
+  if (next) { $('menuNext').querySelector('span').textContent = next.text; $('menuNext').querySelector('button').hidden = !next.act; }
   $('ladderMeta').textContent = pick && !arms.length ? '비교할 감도 없음'
     : n ? `${n}번 모음 · ${new Date(pick.series[n - 1].at).toDateString() === new Date().toDateString() ? '오늘 쟀음' : '이어서 재기'}` : `±10% · 표적 ${(arms.length + 1) * 2 * benchmark.blindRules.targets || 66}개`;
 }

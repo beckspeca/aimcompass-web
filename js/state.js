@@ -14,7 +14,7 @@ export let S = null;   // 진행 중인 측정
 export const setS = v => { S = v; };
 
 // 화면에 표시하고 기록에 남기는 판 번호
-export const APP_REV = '6.16';
+export const APP_REV = '6.17';
 
 // id 로 찾아 둔 화면 요소
 export const el = {};

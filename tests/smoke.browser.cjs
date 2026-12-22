@@ -282,3 +282,34 @@ test('창을 두 개 열어 두고 번갈아 저장해도 서로의 기록을 �
   assert.equal(left.practice.cs2.length, 1);
   await context.close();
 });
+
+test('결과마다 쉬운 말의 판정과 다음에 할 일이 하나씩 나오고, 처음 화면은 이어서 잴 비교를 알린다', async () => {
+  const { page, problems } = await open('?debug');
+  const run = o => page.evaluate(o => {
+    window.__aimcompass.simulate(o);
+    const shown = [...document.querySelectorAll('#resultSheet .nextstep')].filter(e => e.offsetParent);
+    return { reason: document.getElementById('decisionReason').textContent, next: shown.map(e => e.innerText), folded: !document.getElementById('foldDetail').open };
+  }, o);
+  const keep = await run({ start: 0.4, ideal: 0.4, seed: 3 });
+  assert.match(keep.reason, /표적 가까이에서 멈춥니다/);
+  assert.equal(keep.next.length, 1); assert.match(keep.next[0], /더 빠른 감도가 있는지/);
+  assert.equal(keep.folded, true);
+  await page.click('#foldDetail summary');
+  assert.equal(await page.locator('#directionTable').isVisible(), true);
+  const off = await run({ start: 0.6, ideal: 0.4, seed: 5 });
+  assert.match(off.reason, /낮춘 감도와 비교/);
+  assert.equal(off.next.length, 1); assert.match(off.next[0], /두 감도를 가리고 비교하기/);
+  const idle = await run({ start: 0.4, ideal: 0.4, seed: 3, idle: true });
+  assert.match(idle.reason, /판단하기 어렵습니다/);
+  assert.equal(idle.next.length, 1); assert.match(idle.next[0], /개 중 0개를 맞혔습니다/);
+
+  await page.evaluate(() => {
+    const e = { at: Date.now() - 86400000, sens: 0.4, dpi: 800, yaw: 0.07, conditions: JSON.stringify([103, 1, 1, 1, true, 1]), values: [0.4, 0.36, 0.44], arms: { 1: { n: 22, sum: 0, sq: 1, first: 0, diff: 5 } } };
+    localStorage.setItem('aimfit.v1', JSON.stringify({ gameId: 'valorant', dpi: 800, games: { valorant: { sens: 0.4, ladder: [e] } } }));
+  });
+  await page.reload();
+  await page.waitForSelector('#games button');
+  assert.match(await page.locator('#menuNext').innerText(), /1번 모았습니다\. 2번 더 재면 판정합니다\.\s*이어서 재기/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

@@ -11,7 +11,7 @@ import { setSens } from './run.js';
 import { showLadderResult, saveControl, steadinessLine } from './ladder-run.js';
 import { requestLock } from './input.js';
 import { updateHud } from './hud.js';
-import { updateDecision, renderDecision, wideOffer, bindWide } from './result.js';
+import { plainVerdict, updateDecision, renderDecision, wideOffer, bindWide } from './result.js';
 
 function comparisonCard() {
   const total = S.rounds.length;
@@ -74,7 +74,7 @@ export function endComparisonBlock(now) {
     c.parent.blind = blind;
     const verdict = updateDecision(c.parent);
     title = `${verdict.status} · ${fmtSens(S.game, verdict.value)}`;
-    reason = verdict.reason;
+    reason = plainVerdict(c.parent);
   }
   const wide = !c.control && c.parent.blind.winner === '우열 보류' ? wideOffer(c.parent) : '';
   const label = w => Number.isInteger(w) ? c.labels[w] + ' 우세' : w;
