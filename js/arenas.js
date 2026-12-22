@@ -1,4 +1,5 @@
 // 게임별 연습장 모형
+import * as THREE from './vendor/three.min.js';
 import { RAD, mulberry32, hashStr } from './util.js';
 import { renderer, scene, camera, GEO, arena, setArena, maxAniso, QL, Q, shadowDirty } from './engine.js';
 
@@ -9,7 +10,9 @@ export function buildArena(id) {
   const a = {
     rnd,
     mat(color, o = {}) {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.9, metalness: o.metal ?? 0, map: o.map || null, flatShading: !!o.flat });
+      // 거친 면은 반사가 거의 없는 Lambert 로 그린다. 최신 표준 재질은 비스듬히 본 바닥을 예전보다 밝게 그려 어두운 연습장의 대비가 줄어든다
+      const rough = o.rough ?? 0.9, metal = o.metal ?? 0, base = { color, map: o.map || null, flatShading: !!o.flat };
+      const m = rough >= 0.6 && !metal ? new THREE.MeshLambertMaterial(base) : new THREE.MeshStandardMaterial({ ...base, roughness: rough, metalness: metal });
       disp.push(m); return m;
     },
     glow(color, o = {}) { const m = new THREE.MeshBasicMaterial({ color, fog: o.fog !== false }); disp.push(m); return m; },
@@ -17,7 +20,7 @@ export function buildArena(id) {
       const c = document.createElement('canvas'); c.width = c.height = size;
       draw(c.getContext('2d'), size, mulberry32(hashStr(id + size + rx)));
       const t = new THREE.CanvasTexture(c);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.encoding = THREE.sRGBEncoding; t.anisotropy = maxAniso;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
       disp.push(t); return t;
     },
     add(geo, m, x, y, z, sx, sy, sz, o = {}) {
@@ -52,9 +55,10 @@ export function buildArena(id) {
       const mesh = new THREE.Mesh(geo, m); mesh.renderOrder = -1; group.add(mesh); disp.push(geo, m);
     },
     fog(color, near, far) { scene.fog = new THREE.Fog(color, near, far); },
+    // three.js r155부터 빛의 세기가 물리 단위라, 예전 화면과 같은 밝기가 되려면 π를 곱한다
     lights(skyC, groundC, hi, dirC, di, pos) {
-      group.add(new THREE.HemisphereLight(skyC, groundC, hi));
-      const d = new THREE.DirectionalLight(dirC, di);
+      group.add(new THREE.HemisphereLight(skyC, groundC, hi * Math.PI));
+      const d = new THREE.DirectionalLight(dirC, di * Math.PI);
       d.position.set(pos[0], pos[1], pos[2]); d.target.position.set(0, 0, -14);
       const sz = QL[Q.lv].shadow; d.castShadow = sz > 0; d.shadow.mapSize.set(sz || 1024, sz || 1024); a.sun = d;
       const c = d.shadow.camera; c.left = -46; c.right = 46; c.top = 46; c.bottom = -46; c.near = 1; c.far = 140;

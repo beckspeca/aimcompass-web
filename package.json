@@ -7,9 +7,12 @@
   "scripts": {
     "test": "node --test tests/benchmark.test.cjs tests/ladder.test.cjs tests/paired.test.cjs tests/tracking.test.cjs && node scripts/stamp.cjs --check",
     "test:browser": "node --test tests/smoke.browser.cjs",
-    "stamp": "node scripts/stamp.cjs"
+    "stamp": "node scripts/stamp.cjs",
+    "vendor": "node scripts/vendor-three.cjs && node scripts/stamp.cjs"
   },
   "devDependencies": {
-    "playwright": "1.63.0"
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "three": "0.188.0"
   }
 }

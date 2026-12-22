@@ -1,4 +1,5 @@
 // 3D 화면, 화질, 표적과 효과
+import * as THREE from './vendor/three.min.js';
 import { RAD, clamp, $, dirOf } from './util.js';
 import { vfovOf } from './sens.js';
 import { G, store, saved } from './state.js';
@@ -29,15 +30,12 @@ function probeGpu() {
 }
 
 export function initEngine() {
-  const CM = THREE.ColorManagement;
-  if (CM) { if ('legacyMode' in CM) CM.legacyMode = false; else CM.enabled = true; }
   Q.gpu = probeGpu(); Q.soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(Q.gpu);
   Q.mode = ['auto', 'high', 'low'].includes(saved.qual) ? saved.qual : 'auto';
   Q.lv = Q.want = Q.mode === 'high' ? 0 : Q.mode === 'low' ? 2 : Q.soft ? QL.length - 1 : clamp((saved.qlv | 0) - 1, 0, QL.length - 1);
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.soft, powerPreference: 'high-performance' });
-  renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;   // 그림자는 표적이나 연습장이 바뀔 때만 다시 그린다
   maxAniso = renderer.capabilities.getMaxAnisotropy();
   scene = new THREE.Scene();
