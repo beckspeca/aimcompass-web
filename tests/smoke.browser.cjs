@@ -407,3 +407,34 @@ test('맞히는 시간을 나눠 보여 주고 맞는 연습으로 이으며, �
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('실력에 맞춰 크기가 바뀌는 연습을 하고, 전후 측정을 견준다', async () => {
+  const { page, problems } = await open('?debug');
+  const size = (noise, seed) => page.evaluate(([noise, seed]) => { window.__aimcompass.simulate({ start: 0.4, ideal: 0.4, noise, seed, clickFirst: 1, practice: { drill: 'dir', dir: 0, len: 180, adapt: true } }); return parseInt(document.querySelector('.hero .num').textContent, 10); }, [noise, seed]);
+  const good = await size(0.05, 3), poor = await size(0.12, 3);
+  assert.ok(good < poor * 0.8, `${good} ${poor}`);
+  // 크기를 바꾸지 않는 연습은 예전 그대로다
+  assert.equal(await page.evaluate(() => { const D = window.__aimcompass; D.simulate({ start: 0.4, ideal: 0.4, seed: 1, practice: { drill: 'prec', len: 60 } }); return D.state().S.practice.scales.length; }), 0);
+  await page.evaluate(() => window.__aimcompass.toMenu());
+  await page.click('#btnPractice'); await page.check('#practiceAdapt'); await page.click('#btnPracticeGo');
+  assert.match(await page.locator('#card').innerText(), /놓치면 커집니다/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('aimfit.v1')).practiceOpt.adapt), 1);
+  await page.evaluate(() => { document.exitPointerLock(); window.__aimcompass.toMenu(); });
+
+  const text = await page.evaluate(() => {
+    const D = window.__aimcompass, o = { game: 'apex', start: 1.5, ideal: 1.5, noise: 0.04, clickFirst: 0.9, keep: true }, realNow = Date.now;
+    let t = 1000; Date.now = () => (t += 1000);
+    try {
+      for (const seed of [1, 2, 3]) D.simulate({ ...o, seed, lean: 0.3 });
+      const P = JSON.parse(JSON.stringify(D.state().S.weakDir));
+      D.practiceLog('apex', { at: Date.now(), drill: 'dir', dir: P, adapt: 1, size: 90, sens: 1.5, dpi: 800, yaw: 0.022, cfg: 'x', sec: 60, n: 40, first: 70, ms: 600 });
+      for (const seed of [4, 5, 6]) D.simulate({ ...o, seed });
+    } finally { Date.now = realNow; }
+    return document.getElementById('dirEffect').textContent;
+  });
+  assert.match(text, /집중 연습을 1번 했습니다.*우연으로 보기 어려운 만큼 나아졌습니다/);
+  await page.evaluate(() => window.__aimcompass.showHistory('apex'));
+  assert.match(await page.locator('#resultSheet').innerText(), /열에 일곱쯤 맞히는 표적 크기/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

@@ -235,6 +235,7 @@ h2 { margin: 20px 0 9px; font-size: 14px; font-weight: 700; }
 #calib .calib-out small { color: var(--muted); font-size: 12.5px; }
 
 #practiceBox .cfg-grid { margin-top: 16px; }
+#practiceBox .check { margin-top: 14px; }
 
 /* ── 결과 ── */
 #result { position: fixed; inset: 0; z-index: 15; overflow-y: auto; overscroll-behavior: contain; padding: 28px 16px; background: rgba(8, 11, 14, .7); }

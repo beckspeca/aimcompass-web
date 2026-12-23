@@ -83,3 +83,12 @@ export function phaseAdvice(p) {
   if (fix == null ? p.outside >= phaseRules.share : fix >= phaseRules.share) return { text: `첫 이동의 ${out}%가 표적 밖에서 끝났습니다.${cost} 마무리 시간은 주로 이 표적들을 고쳐 조준하는 데 쓰였으니, 첫 이동을 표적에 더 가깝게 멈추는 연습이 먼저입니다.`, drill: 'prec', label: '정밀 플릭 연습' };
   return { text: `첫 이동의 ${100 - out}%가 표적 안에서 끝났습니다.${cost} 마무리 시간은 주로 표적 위에서 확인하고 쏘는 데 쓰였으니, 멈춘 뒤 바로 쏘는 연습이 먼저입니다.`, drill: 'micro', label: '미세 조정 연습' };
 }
+
+// 방향 집중 연습 전후로 그 방향이 달라졌는지. e: directions.js 의 practiceEffect
+export function effectText(e) {
+  const pp = v => `${v > 0 ? '+' : ''}${Math.round(v * 100) || 0}%p`, did = `${e.name} 집중 연습을 ${e.times}번 했습니다.`;
+  if (!e.ready) return e.before.runs < 3 ? `${did} 연습 전에 같은 조건으로 잰 측정이 ${e.before.runs}판뿐이라 전후를 견주기 어렵습니다.`
+    : `${did} 연습을 시작한 뒤 같은 조건으로 세 판을 재면 전후를 견줘 드립니다 (지금 ${e.after.runs}판).`;
+  const move = `다른 방향과의 차이가 연습 전 ${pp(e.before.gap)}에서 연습 뒤 ${pp(e.after.gap)}로 바뀌었습니다`;
+  return `${did} ${move}. ${e.sign > 0 ? '우연으로 보기 어려운 만큼 나아졌습니다. 다만 연습 덕분인지까지는 알 수 없습니다. 약한 방향은 연습 전 판도 합쳐서 찾으므로 한동안 그대로 나올 수 있습니다.' : e.sign < 0 ? '우연으로 보기 어려운 만큼 낮아졌습니다.' : '이 정도는 우연히도 나올 수 있는 변화입니다.'}`;
+}

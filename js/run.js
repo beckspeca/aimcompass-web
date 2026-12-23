@@ -96,7 +96,8 @@ export function spawnTarget(now) {
     placeTarget(0, target.yaw, target.pitch, target.rad, now, true);
     return;
   }
-  const R = S.R, sp = R.spec.mix ? R.spec.mix[Math.floor(Math.random() * R.spec.mix.length)] : R.spec, b = S.bounds;
+  const R = S.R, base = R.spec.mix ? R.spec.mix[Math.floor(Math.random() * R.spec.mix.length)] : R.spec, b = S.bounds;
+  const sp = S.practice?.adapt ? { ...base, rad: Math.max(0.2, base.rad * S.practice.scale) } : base;
   S.yaw = wrap180(S.yaw);
   const cy = S.yaw, cp = S.pitch;
   const halfV = camera.fov / 2, halfH = Math.atan(Math.tan(halfV * RAD) * camera.aspect) / RAD;

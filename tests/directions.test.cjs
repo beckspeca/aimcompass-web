@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test'), assert = require('node:assert/strict');
-const { directionCounts, directionStats, repeatedDirections, validCounts, weakOnce } = require('../js/directions.js');
-const { directionNote } = require('../js/advice.js');
+const { directionCounts, directionStats, practiceEffect, repeatedDirections, validCounts, weakOnce } = require('../js/directions.js');
+const { directionNote, effectText } = require('../js/advice.js');
 
 const shots = (direction, n, hits, D0 = 12, extra) => Array.from({ length: n }, (_, i) => ({ direction, rad: 1, D0, click: { d: i < hits ? 0.5 : 2 }, ...extra }));
 const key = { sens: 0.4, dpi: 800, yaw: 0.07, conditions: 'a' };
@@ -39,4 +39,19 @@ test('첫 클릭을 모두 맞히거나 표적이 없어도 셈이 깨지지 않
     const counts = directionCounts(trials);
     assert.equal(validCounts(counts), true); assert.equal(weakOnce(counts), null);
   }
+});
+
+test('집중 연습 전후를 같은 조건의 측정끼리만 견준다', () => {
+  const dirs = hits => directionCounts([...shots(0, 12, hits), ...[1, 2, 3, 4, 5, 6, 7].flatMap(d => shots(d, 12, 11))]);
+  const run = (at, hits, extra) => ({ ...key, at, dirs: dirs(hits), ...extra }), drill = { drill: 'dir', dir: 0, sens: 0.4, dpi: 800, yaw: 0.07, sec: 60, at: 10 };
+  const before = [run(1, 5), run(2, 5), run(3, 5)];
+  assert.equal(practiceEffect(before, []), null);
+  assert.equal(practiceEffect(before, [{ ...drill, sens: 0.5 }]), null);
+  const wait = practiceEffect([...before, run(11, 11), run(12, 11, { conditions: 'b' }), run(13, 11)], [drill]);
+  assert.equal(wait.ready, false); assert.equal(wait.after.runs, 2); assert.match(effectText(wait), /지금 2판/);
+  const up = practiceEffect([...before, run(11, 11), run(12, 11), run(13, 11)], [drill, { ...drill, at: 12.5 }]);
+  assert.equal(up.sign, 1); assert.equal(up.times, 2); assert.match(effectText(up), /-50%p에서 연습 뒤 0%p.*연습 덕분인지까지는/);
+  const flat = practiceEffect([...before, run(11, 6), run(12, 5), run(13, 6)], [drill]);
+  assert.equal(flat.sign, 0); assert.match(effectText(flat), /우연히도 나올 수 있는/);
+  assert.match(effectText(practiceEffect([run(1, 5), run(11, 9)], [drill])), /1판뿐이라/);
 });

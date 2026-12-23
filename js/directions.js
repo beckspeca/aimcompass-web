@@ -46,3 +46,17 @@ export function repeatedDirections(runs) {
   const stats = directionStats(same.map(r => r.dirs));
   return { runs: same.length, stats, weak: same.length >= dirRules.repeat.runs ? lowest(stats, dirRules.repeat) : null };
 }
+
+// 방향 집중 연습 전후의 측정을 견준다. 약해 보인 방향은 우연히 낮게 나온 몫이 있어 연습과 상관없이 조금 올라오므로, 큰 변화만 알린다
+export const effectRules = Object.freeze({ each: 3, max: 8, n: 15, z: 2.6 });
+export function practiceEffect(runs, practice) {
+  const last = runs.at(-1), done = last ? practice.filter(h => h.drill === 'dir' && DIR_NAMES[h.dir] && ['sens', 'dpi', 'yaw'].every(k => h[k] === last[k])) : [];
+  if (!done.length) return null;
+  const dir = done.at(-1).dir, mine = done.filter(h => h.dir === dir), start = mine[0].at;
+  const same = runs.filter(r => validCounts(r.dirs) && ['sens', 'dpi', 'yaw', 'conditions'].every(k => r[k] === last[k]));
+  const part = list => { const [n, h, e, v, w] = [0, 1, 2, 3, 4].map(k => list.reduce((s, r) => s + r.dirs[dir][k], 0)); return { runs: list.length, n, gap: w > 0 ? (h - e) / w : null, se: w > 0 ? Math.sqrt(v) / w : null }; };
+  const before = part(same.filter(r => r.at < start).slice(-effectRules.max)), after = part(same.filter(r => r.at > start).slice(-effectRules.max));
+  const ready = [before, after].every(p => p.runs >= effectRules.each && p.n >= effectRules.n && p.gap != null), se = ready ? Math.hypot(before.se, after.se) : 0;
+  const z = se > 0 ? (after.gap - before.gap) / se : 0;
+  return { dir, name: DIR_NAMES[dir], times: mine.length, sec: mine.reduce((s, h) => s + (h.sec || 0), 0), before, after, ready, sign: Math.abs(z) >= effectRules.z ? Math.sign(z) : 0, z };
+}

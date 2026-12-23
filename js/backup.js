@@ -16,7 +16,7 @@ const FIELDS = {
   ladder: { ...base, conditions: str, closed: oneOf('change', 'keep'), chosen: num, wide: bool },
   noise: { ...base, conditions: str },
   track: { ...base, fov: num, rad: num, inputScale: num, raw: bool, on: num, off: num, lag: num, gain: num },
-  practice: { ...base, drill: str, cfg: str, sec: num, n: num, first: num, ms: num, dir: oneOf(0, 1, 2, 3, 4, 5, 6, 7) },
+  practice: { ...base, drill: str, cfg: str, sec: num, n: num, first: num, ms: num, dir: oneOf(0, 1, 2, 3, 4, 5, 6, 7), adapt: oneOf(1), size: num },
 };
 const NEED = { runs: [], ladder: ['conditions'], noise: ['conditions'], track: ['on', 'off'], practice: ['drill', 'cfg', 'n', 'first', 'ms'] };
 const pick = (o, fields) => Object.fromEntries(Object.entries(fields).filter(([k, ok]) => ok(o[k])).map(([k]) => [k, o[k]]));

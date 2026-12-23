@@ -285,7 +285,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
 }
 
 // 가로축이 순서(라운드·회차)인 선 그래프. pts: { label, tip, [series.key]: 값 }, band: 색칠할 세로 구간
-export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, series, band = null }) {
+export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, series, band = null, dots = true }) {
   // 좁은 화면에서는 그림을 줄이지 않고 폭을 좁혀 글자 크기를 지킨다
   const W = (box.clientWidth || window.innerWidth) < 560 ? 400 : 760, HT = 240, L = 52, Rm = 48, T = 28, B = 34;
   const n = Math.max(2, pts.length);
@@ -332,7 +332,7 @@ export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, ser
         const mean = sum / count, slope = covariance / variance;
         pathsSvg += `<line x1="${xStart}" y1="${Y(mean - slope * mid).toFixed(1)}" x2="${xEnd}" y2="${Y(mean + slope * mid).toFixed(1)}" stroke="${s.color}" stroke-width="1.3" stroke-dasharray="5 4" opacity="0.6"/>`;
       }
-      pathsSvg += indices.map(i => `<circle cx="${X(i).toFixed(1)}" cy="${Y(pts[i][s.key]).toFixed(1)}" r="4.2" fill="${s.color}" stroke="var(--surface-1)" stroke-width="1.8"/>`).join('');
+      if (dots) pathsSvg += indices.map(i => `<circle cx="${X(i).toFixed(1)}" cy="${Y(pts[i][s.key]).toFixed(1)}" r="4.2" fill="${s.color}" stroke="var(--surface-1)" stroke-width="1.8"/>`).join('');
     }
   }
   const s0 = series[0];
@@ -342,7 +342,9 @@ export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, ser
     // 위쪽에 다른 선의 점이 가까이 있으면 숫자를 아래에 적는다
     const yv = Y(p[s0.key]), near = from => series.some(s => s !== s0 && Number.isFinite(p[s.key]) && (Y(p[s.key]) - yv) * from > -2 && (Y(p[s.key]) - yv) * from < 28);
     const up = yv > T + 20 && (!near(-1) || near(1) || yv > HT - B - 24);
-    return `<text x="${X(i).toFixed(1)}" y="${(yv + (up ? -10 : 19)).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text-primary)">${p[s0.key]}${yUnit}</text>`;
+    // 점이 촘촘한 그래프에서는 첫 숫자가 세로축 눈금과 겹치지 않게 오른쪽으로 적는다
+    const start = !dots && i === 0;
+    return `<text x="${(X(i) + (start ? 3 : 0)).toFixed(1)}" y="${(yv + (up ? -10 : 19)).toFixed(1)}" text-anchor="${start ? 'start' : 'middle'}" font-size="12.5" font-weight="700" fill="var(--text-primary)">${p[s0.key]}${yUnit}</text>`;
   }).join('');
   const stepW = (W - L - Rm) / Math.max(1, pts.length - 1);
   const hits = pts.map((p, i) => `<rect data-i="${i}" x="${(X(i) - stepW / 2).toFixed(1)}" y="${T - 10}" width="${stepW.toFixed(1)}" height="${HT - T - B + 20}" fill="transparent"/>`).join('');

@@ -4,7 +4,7 @@ import { $ } from './util.js';
 import { TUNE, robustBias, benchmark, analyzeRound, sensLimits } from './analysis.js';
 import { DEFAULT_CFG } from './rounds.js';
 import { renderer, camera, arena, QL, Q, initEngine, resize, setQuality } from './engine.js';
-import { G, S, el } from './state.js';
+import { G, S, el, saved } from './state.js';
 import { REC, recStore, recSub, recExport, recSave } from './record.js';
 import { readCfg, applyCfgToDom, syncCfgUI, buildMenu, selectGame, toMenu } from './menu.js';
 import { fire } from './run.js';
@@ -64,6 +64,7 @@ function boot() {
       ui: getComputedStyle(document.documentElement).getPropertyValue('--ui'), full: !!fsEl() }),
     viewShifted: () => !!(camera.view && camera.view.enabled), games: GAMES, selectGame, toMenu, TUNE, analyzeRound, robustBias, benchmark, sensLimits, calib: { open: openCalib, done: calibDone, close: closeCalib },
     G, Q, QL, setQuality, resize, pauseRun, addMouse, fire, tick, env: envParts, REC, recStore, recExport, recSave, recSub,
+    practiceLog: (id, h) => ((saved.practice ||= {})[id] ||= []).push(h),
     startPractice, showHistory, wideValuesFor, drawShare, startTrack, trkAdvance, trkPos, trkNew, trkSummary, trkOverall, trkAdvice, TRK_DRILLS, DEFAULT_CFG, readCfg, applyCfgToDom, syncCfgUI, summarizeAimRun,
   };
 }
