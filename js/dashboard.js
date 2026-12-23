@@ -1,8 +1,10 @@
 // 결과의 그래프와 에임 요약
 import { clamp } from './util.js';
-import { fmtSens, fmtExact, fmtPct } from './sens.js';
+import { fmtExact } from './sens.js';
 import { benchmark } from './analysis.js';
 import { noteWord, BAND_TEXT, biasWord } from './hud.js';
+import { usualRange, withinRun } from './trend.js';
+import { changeText } from './advice.js';
 
 function firstClickTotals(rounds) {
   let hits = 0, targets = 0;
@@ -18,29 +20,16 @@ export function summarizeAimRun(H) {
     const v = arr.map(fn).filter(x => Number.isFinite(x));
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : def;
   };
-  const early = H.slice(0, Math.min(3, Math.ceil(H.length / 2)));
   const late = H.slice(-Math.min(3, Math.ceil(H.length / 2)));
   const { hits: totFirstHits, targets: totN, rate: totalFirstRate } = firstClickTotals(H);
   const totHits = H.reduce((a, h) => a + (h.hits || 0), 0);
   const totClicks = H.reduce((a, h) => a + (h.clicks || 0), 0);
 
-  const earlyScore = Math.round(avg(early, h => h.aimScore ?? 50, 50));
   const lateScore = Math.round(avg(late, h => h.aimScore ?? 50, 50));
   const totalScore = Math.round(avg(H, h => h.aimScore ?? 50, 50));
 
-  const earlyFirstRate = firstClickTotals(early).rate;
-  const lateFirstRate = firstClickTotals(late).rate;
-
-  const earlyTime = Math.round(avg(early.filter(h => h.avgTime > 0), h => h.avgTime, 0));
-  const lateTime = Math.round(avg(late.filter(h => h.avgTime > 0), h => h.avgTime, 0));
   const totalTime = Math.round(avg(H.filter(h => h.avgTime > 0), h => h.avgTime, 0));
-
-  const earlyOff = +avg(early.filter(h => h.clicks > 0), h => h.clickOff * 100, 100).toFixed(1);
-  const lateOff = +avg(late.filter(h => h.clicks > 0), h => h.clickOff * 100, 100).toFixed(1);
   const totalOff = +avg(H.filter(h => h.clicks > 0), h => h.clickOff * 100, 100).toFixed(1);
-
-  const earlyTp = +avg(early.filter(h => h.tp > 0), h => h.tp, 0).toFixed(2);
-  const lateTp = +avg(late.filter(h => h.tp > 0), h => h.tp, 0).toFixed(2);
   const totalTp = +avg(H.filter(h => h.tp > 0), h => h.tp, 0).toFixed(2);
 
   // 과녁 전체 수집 (거리·유형별 & 탄착군 분석용)
@@ -50,18 +39,14 @@ export function summarizeAimRun(H) {
   }
   return {
     totN, totHits, totClicks, totFirstHits,
-    earlyScore, lateScore, totalScore, dScore: lateScore - earlyScore,
-    earlyFirstRate, lateFirstRate, totalFirstRate, dFirstRate: +(lateFirstRate - earlyFirstRate).toFixed(1),
-    earlyTime, lateTime, totalTime, dTime: lateTime - earlyTime,
-    earlyOff, lateOff, totalOff, dOff: +(lateOff - earlyOff).toFixed(1),
-    earlyTp, lateTp, totalTp, dTp: +(lateTp - earlyTp).toFixed(2),
+    lateScore, totalScore, totalFirstRate, totalTime, totalOff, totalTp,
     allTrials,
   };
 }
 
-function buildHitMapPanel(H, sum) {
+function buildHitMapPanel(sum) {
   const pts = [];
-  let eSum = 0, eN = 0, eBull = 0, eHit = 0, lSum = 0, lN = 0, lBull = 0, lHit = 0;
+  let sumR = 0, bull = 0;
   for (let idx = 0; idx < sum.allTrials.length; idx++) {
     const t = sum.allTrials[idx], c = t.click;
     if (!c || !(t.rad > 0)) continue;
@@ -71,23 +56,17 @@ function buildHitMapPanel(H, sum) {
     const ex = c.sLat != null ? (c.sLat / rad) : ((c.lat ?? Math.sqrt(Math.max(0, c.d * c.d - c.err * c.err))) / rad) * sign;
     const mag = Math.hypot(ex, ey), cap = 1.44;
     const px = mag > cap ? ex * (cap / mag) : ex, py = mag > cap ? ey * (cap / mag) : ey;
-    const isLate = t.round >= Math.floor(H.length / 2);
-    pts.push({ px, py, rRatio, errPct: Math.round((c.err / (t.D0 || 10)) * 100), isLate, round: t.round + 1, name: t.rName, hit: c.d <= rad });
-    if (isLate) { lN++; lSum += rRatio; if (rRatio <= 0.5) lBull++; if (rRatio <= 1) lHit++; }
-    else { eN++; eSum += rRatio; if (rRatio <= 0.5) eBull++; if (rRatio <= 1) eHit++; }
+    pts.push({ px, py, rRatio, errPct: Math.round((c.err / (t.D0 || 10)) * 100), round: t.round + 1, name: t.rName, hit: c.d <= rad });
+    sumR += rRatio; if (rRatio <= 0.5) bull++;
   }
-  const eMean = eN ? eSum / eN : 0, lMean = lN ? lSum / lN : 0;
+  const n = pts.length, mean = n ? sumR / n : 0;
   const S = 240, C = 120, R1 = 76; // 1.0R = 76px, 1.45R = 110px
-  const rEarlyPx = clamp(eMean * R1, 8, 108).toFixed(1), rLatePx = clamp(lMean * R1, 8, 108).toFixed(1);
+  const rMean = clamp(mean * R1, 8, 108).toFixed(1);
   const dotsSvg = pts.map(p => {
     const cx = (C + p.px * R1).toFixed(1), cy = (C + p.py * R1).toFixed(1);
-    const col = p.isLate ? (p.hit ? '#1baf7a' : '#c98500') : (p.hit ? '#338ced' : '#ff6b6b');
-    const op = p.isLate ? '0.92' : '0.58';
-    const r = p.isLate ? '3.5' : '2.8';
-    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" fill-opacity="${op}" stroke="#0b0e13" stroke-width="0.8"><title>${p.round}R (${p.name}) · 중심 오차 ${Math.round(p.rRatio * 100)}%</title></circle>`;
+    const col = p.hit ? '#1baf7a' : '#c98500';
+    return `<circle cx="${cx}" cy="${cy}" r="3.2" fill="${col}" fill-opacity="0.85" stroke="#0b0e13" stroke-width="0.8"><title>${p.round}R (${p.name}) · 중심 오차 ${Math.round(p.rRatio * 100)}%</title></circle>`;
   }).join('');
-  const impPct = eN && lN && eMean > 0.05 ? Math.round((1 - lMean / eMean) * 100) : 0;
-  const eBullPct = eN ? Math.round(eBull / eN * 100) : 0, lBullPct = lN ? Math.round(lBull / lN * 100) : 0;
   return `
     <h4>과녁 탄착군 분포도 (첫 클릭 위치)</h4>
     <p class="cap">과녁 중심 기준 첫 클릭 탄착점입니다. (위=지나침, 아래=못 미침, 좌우=옆 오차)</p>
@@ -97,24 +76,22 @@ function buildHitMapPanel(H, sum) {
       <circle cx="${C}" cy="${C}" r="${(R1 * 0.5).toFixed(1)}" fill="rgba(201,133,0,.07)" stroke="rgba(201,133,0,.35)" stroke-dasharray="2 2"/>
       <line x1="${C}" y1="12" x2="${C}" y2="${S - 12}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
       <line x1="12" y1="${C}" x2="${S - 12}" y2="${C}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
-      ${eN ? `<circle cx="${C}" cy="${C}" r="${rEarlyPx}" fill="none" stroke="#338ced" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.8"/>` : ''}
-      ${lN ? `<circle cx="${C}" cy="${C}" r="${rLatePx}" fill="none" stroke="#1baf7a" stroke-width="1.8" opacity="0.9"/>` : ''}
+      ${n ? `<circle cx="${C}" cy="${C}" r="${rMean}" fill="none" stroke="#338ced" stroke-width="1.6" stroke-dasharray="4 3"/>` : ''}
       ${dotsSvg}
       <text x="${C}" y="22" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">지나침 (+)</text>
       <text x="${C}" y="${S - 14}" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">못 미침 (−)</text>
       <text x="${(C + R1 * 0.72 + 4).toFixed(1)}" y="${(C - R1 * 0.72 - 4).toFixed(1)}" text-anchor="start" font-size="9.5" fill="rgba(255,255,255,.55)">명중선(100%)</text>
     </svg>
     <div class="dash-legend" style="justify-content:center">
-      <span><i style="background:#338ced"></i>초반(1~4R) 평균 ${eN ? Math.round(eMean * 100) + '%' : '자료 없음'}</span>
-      <span><i style="background:#1baf7a"></i>후반(5~8R) 평균 ${lN ? Math.round(lMean * 100) + '%' : '자료 없음'}</span>
+      <span><i style="background:#1baf7a"></i>명중</span><span><i style="background:#c98500"></i>빗나감</span>
+      <span><i style="background:#338ced"></i>평균 거리 ${n ? '반지름의 ' + Math.round(mean * 100) + '%' : '자료 없음'}</span>
     </div>
     <p class="fine" style="margin-top:8px;text-align:center">
-      정중앙(반지름 50% 안) 명중: 초반 <b>${eBullPct}%</b> → 후반 <b>${lBullPct}%</b>
-      ${impPct > 0 ? ` · 탄착군 반경 <b>${impPct}% 더 조밀해짐</b>` : ''}
+      정중앙(반지름 50% 안)에 들어온 첫 클릭 <b>${n ? Math.round(bull / n * 100) + '%' : '-'}</b>
     </p>`;
 }
 
-function buildDistancePanel(H, sum) {
+function buildDistancePanel(sum) {
   const buckets = [
     { id: 'micro', name: '근거리 · 미세 과녁 (<10°)', test: t => !t.moving && t.D0 < 10, color: '#1baf7a', list: [] },
     { id: 'mid', name: '중거리 · 표준 플릭 (10°~24°)', test: t => !t.moving && t.D0 >= 10 && t.D0 < 24, color: '#338ced', list: [] },
@@ -141,74 +118,37 @@ function buildDistancePanel(H, sum) {
       <div class="dist-bar"><i style="width:${clamp(fRate, 0, 100)}%;background:${b.color}"></i></div>
     </div>`;
   }).join('');
-
-  // 맞춤 에임 상승 진단 코멘트
-  const lines = [];
-  if (sum.dScore >= 3 || sum.dFirstRate >= 4) {
-    const fcPart = sum.dFirstRate >= 1
-      ? `첫 클릭 명중률도 <b>${sum.earlyFirstRate}% → ${sum.lateFirstRate}%</b>로 함께 상승했습니다.`
-      : `첫 클릭 명중률 <b>${sum.lateFirstRate}%</b>를 안정적으로 유지했습니다.`;
-    lines.push(`초반(1~3R) 대비 후반(6~8R)에 에임 종합 점수가 <b>${sum.earlyScore}점 → ${sum.lateScore}점(${fmtPct(sum.dScore, 0).replace('%', '점')})</b>으로 올랐고, ${fcPart}`);
-  } else if (sum.lateScore >= 78) {
-    lines.push(`1라운드부터 8라운드까지 첫 클릭 명중률 <b>${sum.totalFirstRate}%</b>, 에임 점수 <b>${sum.lateScore}점</b>으로 흔들림 없이 일관된 정밀도를 유지했습니다.`);
-  } else {
-    lines.push(`후반(6~8R) 기준 에임 점수는 <b>${sum.lateScore}점</b>, 첫 클릭 명중률은 <b>${sum.lateFirstRate}%</b>입니다.`);
-  }
-  if (sum.dTime <= -25 && sum.earlyTime > 0) {
-    if (sum.lateTime > 0) lines.push(`명중한 표적의 평균 소요 시간은 ${sum.earlyTime}ms에서 ${sum.lateTime}ms로 줄었습니다.`);
-  }
-  const activeBuckets = buckets.filter(b => b.list.length >= 3).map(b => {
-    const cList = b.list.filter(t => t.click);
-    const fRate = b.list.length ? cList.filter(t => t.click.d <= t.rad).length / b.list.length : 0;
-    return { name: b.name.split(' (')[0], fRate: Math.round(fRate * 100) };
-  }).sort((a, b) => b.fRate - a.fRate);
-  if (activeBuckets.length >= 2) {
-    const best = activeBuckets[0], weak = activeBuckets[activeBuckets.length - 1];
-    if (best.fRate - weak.fRate >= 12) {
-      lines.push(`<b>${best.name}(초탄 ${best.fRate}%)</b>에서 가장 강하며, <b>${weak.name}(초탄 ${weak.fRate}%)</b>은 세부 세팅에서 해당 훈련 스타일을 골라 집중 연습하면 더 빠르게 보완됩니다.`);
-    }
-  }
   return `
     <h4>거리 · 과녁 유형별 에임 성적표</h4>
     <p class="cap">과녁 각도 거리와 움직임에 따른 첫 클릭 명중률 및 평균 제압 시간입니다.</p>
     <div class="dist-rows">${rowsHtml}</div>
-    <div class="dash-coach"><b>이번 측정 요약</b><br>${lines.join(' ')} 초반과 후반은 과제와 난이도가 다릅니다. 두 감도의 성능은 같은 과제에서 비교하세요.</div>`;
+    <div class="dash-coach" id="dashChange"><b>이번 판 안의 변화</b><br>${changeText(withinRun(sum.allTrials))}</div>`;
 }
 
 export function renderAimDashboard(box, g, H, sameRuns, sum) {
   if (!box) return;
-  const badgeScore = sum.dScore > 0 ? `<span class="delta up">▲ +${sum.dScore}점</span>` : sum.dScore < -2 ? `<span class="delta down">▼ ${sum.dScore}점</span>` : `<span class="delta flat">유지 (${sum.dScore >= 0 ? '+' : ''}${sum.dScore}점)</span>`;
-  const badgeFirst = sum.dFirstRate > 0.5 ? `<span class="delta up">▲ +${sum.dFirstRate}%p</span>` : sum.dFirstRate < -1.5 ? `<span class="delta down">▼ ${sum.dFirstRate}%p</span>` : `<span class="delta flat">유지</span>`;
-  const badgeTime = sum.dTime <= -15 ? `<span class="delta up">▲ ${Math.abs(sum.dTime)}ms 단축</span>` : sum.dTime >= 25 ? `<span class="delta down">+${sum.dTime}ms</span>` : `<span class="delta flat">유지</span>`;
-  const badgeOff = sum.dOff <= -1.5 ? `<span class="delta up">▲ ${Math.abs(sum.dOff).toFixed(0)}%p 정밀화</span>` : sum.dOff >= 3 ? `<span class="delta down">+${sum.dOff.toFixed(0)}%p</span>` : `<span class="delta flat">유지</span>`;
+  // 같은 감도와 설정으로 잰 지난 판만 견준다. 마지막 항목은 이번 판이다
+  const now = sameRuns.at(-1), past = sameRuns.slice(0, -1).filter(r => now && r.sens === now.sens && r.firstBasis === now.firstBasis && r.cross === now.cross);
+  const card = (title, key, text, up) => {
+    const u = usualRange(past.map(r => r[key]), now?.[key]), good = u.side * up > 0;
+    const badge = !u.range ? '' : u.side ? `<span class="delta ${good ? 'up' : 'down'}">평소보다 ${good ? '좋음' : '나쁨'}</span>` : '<span class="delta flat">평소 범위</span>';
+    const top = key === 'aimScore' || key === 'firstRate' ? 100 : Infinity, about = `지난 ${u.n}판 평균 ${text(u.mean ?? 0)}`;
+    const sub = !u.n ? '같은 조건의 지난 판이 없습니다' : u.range ? `${about}<br>평소 ${text(Math.max(0, u.range[0])).replace(/[^\d.]+$/, '')}~${text(Math.min(top, u.range[1]))}` : about;
+    return `<div class="dash-card"><small>${title}</small><div class="val"><b>${now && Number.isFinite(now[key]) && (key !== 'avgTime' || now[key] > 0) ? text(now[key]) : '-'}</b>${badge}</div><div class="sub-cmp">${sub}</div></div>`;
+  };
+  const secs = v => (v / 1000).toFixed(2) + '초', pct = v => Math.round(v) + '%';
 
   box.innerHTML = `
     <div class="dash-wrap">
       <div class="dash-head">
         <h3>라운드별 속도와 정확도</h3>
-        <span class="dash-grade">후반 과제 점수 ${sum.lateScore} / 100</span>
+        <span class="dash-grade">감도와 설정이 같은 지난 판과 견줍니다</span>
       </div>
       <div class="dash-cards">
-        <div class="dash-card">
-          <small>에임 점수 (후반)</small>
-          <div class="val"><b>${sum.lateScore}점</b>${badgeScore}</div>
-          <div class="sub-cmp">초반(1~3R) ${sum.earlyScore}점 → 후반(6~8R) ${sum.lateScore}점</div>
-        </div>
-        <div class="dash-card">
-          <small>첫 클릭 명중률</small>
-          <div class="val"><b>${sum.lateFirstRate}%</b>${badgeFirst}</div>
-          <div class="sub-cmp">초반 ${sum.earlyFirstRate}% → 후반 ${sum.lateFirstRate}% (전체 ${sum.totFirstHits}/${sum.totN})</div>
-        </div>
-        <div class="dash-card">
-          <small>명중까지 걸린 시간</small>
-          <div class="val"><b>${sum.lateTime ? (sum.lateTime / 1000).toFixed(2) + '초' : '-'}</b>${badgeTime}</div>
-          <div class="sub-cmp">초반 ${sum.earlyTime}ms → 후반 ${sum.lateTime}ms (평균 ${sum.totalTime}ms)</div>
-        </div>
-        <div class="dash-card">
-          <small>중심 오차 (낮을수록 좋음)</small>
-          <div class="val"><b>${Math.round(sum.lateOff)}%</b>${badgeOff}</div>
-          <div class="sub-cmp">초반 반지름의 ${Math.round(sum.earlyOff)}% → 후반 ${Math.round(sum.lateOff)}%</div>
-        </div>
+        ${card('에임 점수 (6~8라운드)', 'aimScore', v => Math.round(v) + '점', 1)}
+        ${card('첫 클릭 명중률', 'firstRate', pct, 1)}
+        ${card('명중까지 걸린 시간', 'avgTime', secs, -1)}
+        ${card('중심 오차 (낮을수록 좋음)', 'clickOff', pct, -1)}
       </div>
       <div class="dash-tabs" role="tablist" aria-label="그래프 선택">
         <button type="button" class="dash-tab" data-tab="score" role="tab" aria-selected="true">점수와 명중률</button>
@@ -218,8 +158,8 @@ export function renderAimDashboard(box, g, H, sameRuns, sum) {
       </div>
       <div class="dash-viz" id="aimChartBox"></div>
       <div class="dash-grid">
-        <div class="dash-panel">${buildHitMapPanel(H, sum)}</div>
-        <div class="dash-panel">${buildDistancePanel(H, sum)}</div>
+        <div class="dash-panel">${buildHitMapPanel(sum)}</div>
+        <div class="dash-panel">${buildDistancePanel(sum)}</div>
       </div>
     </div>`;
 
@@ -250,7 +190,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>에임 종합 점수: ${h.aimScore ?? 50}점 (처리량 ${h.tp ? h.tp.toFixed(2) : 0} bits/s)</span><span>첫 클릭 명중률: ${h.firstRate ?? 0}% (${h.firstHits}/${h.n})</span><span>쓴 감도: ${fmtExact(g, h.sens)} · 평균 ${(h.avgTime / 1000).toFixed(2)}초</span>`,
     }));
     series = [
-      { key: 's1', name: '에임 종합 점수 (0~100점)', color: '#1baf7a', fill: 'rgba(27,175,122,.10)', trend: true },
+      { key: 's1', name: '에임 종합 점수 (0~100점)', color: '#1baf7a', fill: 'rgba(27,175,122,.10)' },
       { key: 's2', name: '첫 클릭 명중률 (%)', color: '#338ced' },
     ];
   } else if (tab === 'speed') {
@@ -269,7 +209,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       };
     });
     series = [
-      { key: 's1', name: '총 과녁 제압 시간 (ms)', color: '#c98500', fill: 'rgba(201,133,0,.08)', trend: true },
+      { key: 's1', name: '총 과녁 제압 시간 (ms)', color: '#c98500', fill: 'rgba(201,133,0,.08)' },
       { key: 's2', name: '출발 + 1차 플릭 완료 (ms)', color: '#338ced' },
       { key: 's3', name: '첫 출발 반응 시간 (ms)', color: '#1baf7a' },
     ];
@@ -290,7 +230,7 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       };
     });
     series = [
-      { key: 's1', name: '첫 클릭 과녁 중심 거리 (반지름 대비 %)', color: '#1baf7a', fill: 'rgba(27,175,122,.08)', trend: true },
+      { key: 's1', name: '첫 클릭 과녁 중심 거리 (반지름 대비 %)', color: '#1baf7a', fill: 'rgba(27,175,122,.08)' },
       { key: 's2', name: '첫 움직임 거리 오차 크기 (|쏠림| %)', color: '#ff5a9d' },
     ];
   } else {
@@ -319,30 +259,8 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
         { key: 's2', name: '회차별 첫 클릭 명중률 (%)', color: '#338ced' },
       ];
     } else {
-      title = '이번 판의 구간별 기록';
-      cap = '두 라운드씩 묶은 에임 점수(초록), 첫 클릭 명중률(파랑), 중심 정밀도(노랑)입니다. 두 판 이상 재면 회차별 추이로 바뀝니다.';
-      yUnit = ''; lo = 0; hi = 100; stepY = 25;
-      const stages = [
-        { label: '1~2R', list: H.slice(0, 2) },
-        { label: '3~4R', list: H.slice(2, 4) },
-        { label: '5~6R', list: H.slice(4, 6) },
-        { label: '7~8R', list: H.slice(6, 8) },
-      ].filter(s => s.list.length > 0);
-      pts = stages.map(s => {
-        const sc = Math.round(s.list.reduce((a, h) => a + (h.aimScore ?? 50), 0) / s.list.length);
-        const first = firstClickTotals(s.list);
-        const prec = Math.round(clamp(100 - (s.list.reduce((a, h) => a + (h.clickOff || 0.7), 0) / s.list.length) * 55, 10, 100));
-        return {
-          label: s.label,
-          s1: sc, s2: first.rate, s3: prec,
-          tip: `<b>${s.label} 구간 평균</b><span>에임 종합 점수: ${sc}점</span><span>첫 클릭 명중률: ${first.rate}% (${first.hits}/${first.targets})</span><span>탄착 중심 정밀도 지수: ${prec}점</span>`,
-        };
-      });
-      series = [
-        { key: 's1', name: '구간 에임 종합 점수', color: '#1baf7a', fill: 'rgba(27,175,122,.10)', trend: true },
-        { key: 's2', name: '첫 클릭 명중률 (%)', color: '#338ced' },
-        { key: 's3', name: '탄착 중심 정밀도 지수', color: '#c98500' },
-      ];
+      box.innerHTML = '<h4>회차별 추이</h4><p class="cap">같은 조건으로 두 판 이상 재면 판마다의 에임 점수와 첫 클릭 명중률을 여기에 잇습니다.</p>';
+      return;
     }
   }
 

@@ -62,3 +62,14 @@ export function directionNote({ runs, weak, stats }, once) {
   }
   return runs < 3 ? `뚜렷하게 약한 방향은 없습니다. 같은 조건으로 세 판을 재면 작은 차이까지 합쳐서 봅니다 (지금 ${runs}판).` : `최근 ${runs}판을 합쳐도 뚜렷하게 약한 방향은 없습니다.`;
 }
+
+// 한 판 안에서 초반(1~4라운드)과 후반(5~8라운드)이 달랐는지. c: trend.js 의 withinRun
+export function changeText(c) {
+  if (!c) return '초반과 후반을 견줄 만큼 비슷한 표적이 모이지 않았습니다.';
+  const about = `크기와 거리가 비슷한 표적끼리 초반(1~4라운드) ${c.early}개와 후반(5~8라운드) ${c.late}개를 견줬습니다.`, parts = [];
+  if (c.firstSign) parts.push(`후반의 첫 클릭 명중률이 약 ${Math.round(Math.abs(c.first) * 100)}%p ${c.firstSign > 0 ? '높았습니다' : '낮았습니다'}.`);
+  if (c.timeSign) parts.push(`후반에 맞히는 시간이 약 ${Math.round(Math.abs(c.time) * 100)}% ${c.timeSign < 0 ? '짧았습니다' : '길었습니다'}.`);
+  if (!parts.length) return `${about} 뚜렷한 차이는 없습니다.`;
+  const better = c.firstSign >= 0 && c.timeSign <= 0, worse = c.firstSign <= 0 && c.timeSign >= 0;
+  return `${about} ${parts.join(' ')} ${better ? '손이 풀리는 데 시간이 걸렸을 수 있으니, 재기 전에 자유 연습으로 몸을 풀어 보세요.' : worse ? '뒤로 갈수록 지쳤을 수 있으니, 쉬었다가 다시 재 보세요.' : '빨라진 만큼 정확도가 떨어졌거나 그 반대입니다. 실력의 변화로 보기는 어렵습니다.'}`;
+}
