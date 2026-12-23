@@ -387,3 +387,23 @@ test('실력이 일정하면 초반과 후반이 달라졌다고 하지 않고, 
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('맞히는 시간을 나눠 보여 주고 맞는 연습으로 이으며, 재지 못한 값은 지어내지 않는다', async () => {
+  const { page, problems } = await open('?debug', { width: 390, height: 844 });
+  const seen = await page.evaluate(() => {
+    const D = window.__aimcompass;
+    for (const seed of [1, 2, 3, 4]) D.simulate({ start: 0.4, ideal: 0.4, seed, noise: 0.12, keep: true });
+    const p = D.summarizeAimRun(D.state().S.hist).phases;
+    return { p, bar: document.querySelectorAll('.phase-bar i').length, text: document.getElementById('phasePanel').innerText, wide: document.documentElement.scrollWidth, chart: document.querySelector('#aimChartBox svg').getAttribute('viewBox') };
+  });
+  assert.equal(seen.bar, 3); assert.match(seen.text, /평소 0\.\d\d~0\.\d\d초/);
+  assert.ok(seen.p.react > 150 && seen.p.react < 260, String(seen.p.react));
+  assert.equal(seen.wide, 390); assert.match(seen.chart, /^0 0 400 /);
+  const label = await page.locator('#btnPhase').innerText();
+  await page.evaluate(() => document.getElementById('btnPhase').click());
+  assert.equal(await page.evaluate(() => window.__aimcompass.state().S.practice.drill.name) + ' 연습', label);
+  await page.evaluate(() => { document.exitPointerLock(); const D = window.__aimcompass; D.toMenu(); D.simulate({ start: 0.4, ideal: 0.4, seed: 1, idle: true }); });
+  assert.doesNotMatch(await page.locator('#resultSheet').innerHTML(), /190 ms|NaN|undefined/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

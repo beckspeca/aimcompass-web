@@ -1,5 +1,7 @@
 // 판정을 쉬운 말로 풀고, 다음에 할 일을 하나만 고른다. 화면을 건드리지 않는 순수 계산이다
 
+import { phaseRules } from './phases.js';
+
 const DAY = 86400000;
 
 // 8라운드와 블라인드 비교의 결과 한 줄. 수치로 된 근거는 결과 화면의 '판정 근거'에 따로 적는다
@@ -72,4 +74,12 @@ export function changeText(c) {
   if (!parts.length) return `${about} 뚜렷한 차이는 없습니다.`;
   const better = c.firstSign >= 0 && c.timeSign <= 0, worse = c.firstSign <= 0 && c.timeSign >= 0;
   return `${about} ${parts.join(' ')} ${better ? '손이 풀리는 데 시간이 걸렸을 수 있으니, 재기 전에 자유 연습으로 몸을 풀어 보세요.' : worse ? '뒤로 갈수록 지쳤을 수 있으니, 쉬었다가 다시 재 보세요.' : '빨라진 만큼 정확도가 떨어졌거나 그 반대입니다. 실력의 변화로 보기는 어렵습니다.'}`;
+}
+
+// 시간을 나눠 본 뒤의 한마디와 이어 할 연습. p: phases.js 의 phaseTimes
+export function phaseAdvice(p) {
+  const out = Math.round(p.outside * 100), fix = p.extra == null ? null : Math.max(0, p.outside * p.extra / p.finish), sec = ms => (ms / 1000).toFixed(2) + '초';
+  const cost = p.extra > 0 ? ` 밖에서 끝난 표적은 비슷한 다른 표적보다 마무리가 약 ${sec(p.extra)} 길었습니다.` : '';
+  if (fix == null ? p.outside >= phaseRules.share : fix >= phaseRules.share) return { text: `첫 이동의 ${out}%가 표적 밖에서 끝났습니다.${cost} 마무리 시간은 주로 이 표적들을 고쳐 조준하는 데 쓰였으니, 첫 이동을 표적에 더 가깝게 멈추는 연습이 먼저입니다.`, drill: 'prec', label: '정밀 플릭 연습' };
+  return { text: `첫 이동의 ${100 - out}%가 표적 안에서 끝났습니다.${cost} 마무리 시간은 주로 표적 위에서 확인하고 쏘는 데 쓰였으니, 멈춘 뒤 바로 쏘는 연습이 먼저입니다.`, drill: 'micro', label: '미세 조정 연습' };
 }

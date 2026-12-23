@@ -337,6 +337,15 @@ th:last-child, td:last-child { padding-right: 0; }
 .dist-top span { color: var(--muted); font-size: 12.5px; }
 .dist-bar { height: 6px; background: rgba(214, 230, 242, .12); }
 .dist-bar i { display: block; height: 100%; }
+.phases { margin-top: 28px; }
+.phase-bar { display: flex; gap: 2px; height: 14px; }
+.phase-bar i { min-width: 2px; }
+.phase-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 10px 0 14px; }
+.phase-list span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.phase-list span i { width: 9px; height: 9px; border-radius: 50%; }
+.phase-list b { display: block; font: 600 22px/1.3 var(--num); }
+.phase-list small { display: block; font-size: 12.5px; color: var(--muted); }
+.phases > p:last-of-type { margin: 0 0 10px; font-size: 14px; }
 .dash-coach { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: #c3ccd4; }
 .dash-coach b { color: var(--text); }
 .res-head + .dash-viz { margin-top: 24px; }

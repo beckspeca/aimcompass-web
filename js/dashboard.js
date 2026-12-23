@@ -4,7 +4,8 @@ import { fmtExact } from './sens.js';
 import { benchmark } from './analysis.js';
 import { noteWord, BAND_TEXT, biasWord } from './hud.js';
 import { usualRange, withinRun } from './trend.js';
-import { changeText } from './advice.js';
+import { changeText, phaseAdvice } from './advice.js';
+import { phaseTimes } from './phases.js';
 
 function firstClickTotals(rounds) {
   let hits = 0, targets = 0;
@@ -20,13 +21,11 @@ export function summarizeAimRun(H) {
     const v = arr.map(fn).filter(x => Number.isFinite(x));
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : def;
   };
-  const late = H.slice(-Math.min(3, Math.ceil(H.length / 2)));
   const { hits: totFirstHits, targets: totN, rate: totalFirstRate } = firstClickTotals(H);
   const totHits = H.reduce((a, h) => a + (h.hits || 0), 0);
   const totClicks = H.reduce((a, h) => a + (h.clicks || 0), 0);
 
-  const lateScore = Math.round(avg(late, h => h.aimScore ?? 50, 50));
-  const totalScore = Math.round(avg(H, h => h.aimScore ?? 50, 50));
+  const totalScore = Math.round(avg(H, h => h.aimScore));   // 여덟 라운드 전체. 일부 라운드만 쓰면 판마다 더 크게 흔들린다
 
   const totalTime = Math.round(avg(H.filter(h => h.avgTime > 0), h => h.avgTime, 0));
   const totalOff = +avg(H.filter(h => h.clicks > 0), h => h.clickOff * 100, 100).toFixed(1);
@@ -39,7 +38,7 @@ export function summarizeAimRun(H) {
   }
   return {
     totN, totHits, totClicks, totFirstHits,
-    lateScore, totalScore, totalFirstRate, totalTime, totalOff, totalTp,
+    totalScore, phases: phaseTimes(allTrials), totalFirstRate, totalTime, totalOff, totalTp,
     allTrials,
   };
 }
@@ -125,14 +124,30 @@ function buildDistancePanel(sum) {
     <div class="dash-coach" id="dashChange"><b>이번 판 안의 변화</b><br>${changeText(withinRun(sum.allTrials))}</div>`;
 }
 
-export function renderAimDashboard(box, g, H, sameRuns, sum) {
+// 시간을 나눈 막대. 지난 판이 셋 이상이면 부분마다 평소 범위를 함께 적는다
+function phasePanel(p, now, past) {
+  if (!p) return '';
+  const secs = v => (v / 1000).toFixed(2) + '초', total = p.react + p.flick + p.finish;
+  const parts = [['react', '반응', '#1baf7a'], ['flick', '첫 이동', '#338ced'], ['finish', '마무리', '#c98500']];
+  const advice = phaseAdvice(p);
+  return `<div class="dash-panel phases" id="phasePanel"><h4>맞히는 시간은 어디에 쓰였나</h4>
+    <p class="cap">멈춰 있는 표적 ${p.n}개를 맞힌 평균 ${secs(total)}입니다. 반응은 움직이기까지, 첫 이동은 첫 움직임이 끝나기까지, 마무리는 고쳐 조준해 맞히기까지입니다.</p>
+    <div class="phase-bar" aria-hidden="true">${parts.map(([k, , c]) => `<i style="flex:${p[k].toFixed(1)};background:${c}"></i>`).join('')}</div>
+    <div class="phase-list">${parts.map(([k, name, c]) => {
+      const u = usualRange(past.map(r => r[k]), now?.[k]);
+      return `<div><span><i style="background:${c}"></i>${name}</span><b>${secs(p[k])}</b><small>${Math.round(p[k] / total * 100)}%${u.range ? ` · 평소 ${(Math.max(0, u.range[0]) / 1000).toFixed(2)}~${secs(u.range[1])}${u.side ? `<br>평소보다 ${u.side > 0 ? '김' : '짧음'}` : ''}` : ''}</small></div>`;
+    }).join('')}</div>
+    <p id="phaseAdvice">${advice.text}</p><button type="button" class="ghost" id="btnPhase">${advice.label}</button></div>`;
+}
+
+export function renderAimDashboard(box, g, H, sameRuns, sum, onPractice) {
   if (!box) return;
   // 같은 감도와 설정으로 잰 지난 판만 견준다. 마지막 항목은 이번 판이다
   const now = sameRuns.at(-1), past = sameRuns.slice(0, -1).filter(r => now && r.sens === now.sens && r.firstBasis === now.firstBasis && r.cross === now.cross);
   const card = (title, key, text, up) => {
     const u = usualRange(past.map(r => r[key]), now?.[key]), good = u.side * up > 0;
     const badge = !u.range ? '' : u.side ? `<span class="delta ${good ? 'up' : 'down'}">평소보다 ${good ? '좋음' : '나쁨'}</span>` : '<span class="delta flat">평소 범위</span>';
-    const top = key === 'aimScore' || key === 'firstRate' ? 100 : Infinity, about = `지난 ${u.n}판 평균 ${text(u.mean ?? 0)}`;
+    const top = key === 'totalScore' || key === 'firstRate' ? 100 : Infinity, about = `지난 ${u.n}판 평균 ${text(u.mean ?? 0)}`;
     const sub = !u.n ? '같은 조건의 지난 판이 없습니다' : u.range ? `${about}<br>평소 ${text(Math.max(0, u.range[0])).replace(/[^\d.]+$/, '')}~${text(Math.min(top, u.range[1]))}` : about;
     return `<div class="dash-card"><small>${title}</small><div class="val"><b>${now && Number.isFinite(now[key]) && (key !== 'avgTime' || now[key] > 0) ? text(now[key]) : '-'}</b>${badge}</div><div class="sub-cmp">${sub}</div></div>`;
   };
@@ -145,7 +160,7 @@ export function renderAimDashboard(box, g, H, sameRuns, sum) {
         <span class="dash-grade">감도와 설정이 같은 지난 판과 견줍니다</span>
       </div>
       <div class="dash-cards">
-        ${card('에임 점수 (6~8라운드)', 'aimScore', v => Math.round(v) + '점', 1)}
+        ${card('에임 점수', 'totalScore', v => Math.round(v) + '점', 1)}
         ${card('첫 클릭 명중률', 'firstRate', pct, 1)}
         ${card('명중까지 걸린 시간', 'avgTime', secs, -1)}
         ${card('중심 오차 (낮을수록 좋음)', 'clickOff', pct, -1)}
@@ -157,12 +172,14 @@ export function renderAimDashboard(box, g, H, sameRuns, sum) {
         <button type="button" class="dash-tab" data-tab="history" role="tab" aria-selected="false">기록 추이 (${sameRuns.length}판)</button>
       </div>
       <div class="dash-viz" id="aimChartBox"></div>
+      ${phasePanel(sum.phases, now, past)}
       <div class="dash-grid">
         <div class="dash-panel">${buildHitMapPanel(sum)}</div>
         <div class="dash-panel">${buildDistancePanel(sum)}</div>
       </div>
     </div>`;
 
+  box.querySelector('#btnPhase')?.addEventListener('click', () => onPractice(phaseAdvice(sum.phases).drill));
   const chartBox = box.querySelector('#aimChartBox');
   const tabs = [...box.querySelectorAll('.dash-tab')];
   for (const btn of tabs) {
@@ -185,9 +202,9 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     yUnit = ''; lo = 0; hi = 100; stepY = 25;
     pts = H.map(h => ({
       label: `${h.round + 1}R`,
-      s1: h.aimScore ?? 50,
+      s1: h.aimScore,
       s2: h.firstRate ?? (h.n ? +(h.firstHits / h.n * 100).toFixed(1) : 0),
-      tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>에임 종합 점수: ${h.aimScore ?? 50}점 (처리량 ${h.tp ? h.tp.toFixed(2) : 0} bits/s)</span><span>첫 클릭 명중률: ${h.firstRate ?? 0}% (${h.firstHits}/${h.n})</span><span>쓴 감도: ${fmtExact(g, h.sens)} · 평균 ${(h.avgTime / 1000).toFixed(2)}초</span>`,
+      tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>에임 종합 점수: ${h.aimScore}점 (처리량 ${h.tp ? h.tp.toFixed(2) : 0} bits/s)</span><span>첫 클릭 명중률: ${h.firstRate ?? 0}% (${h.firstHits}/${h.n})</span><span>쓴 감도: ${fmtExact(g, h.sens)} · 평균 ${(h.avgTime / 1000).toFixed(2)}초</span>`,
     }));
     series = [
       { key: 's1', name: '에임 종합 점수 (0~100점)', color: '#1baf7a', fill: 'rgba(27,175,122,.10)' },
@@ -200,12 +217,13 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
     stepY = maxT > 1200 ? 400 : maxT > 800 ? 250 : 200;
     lo = 0; hi = Math.ceil((maxT * 1.12) / stepY) * stepY; yUnit = 'ms';
     pts = H.map(h => {
-      const react = h.avgReact || 190, flick = h.avgFlick || 160, tot = Math.round(h.avgTime || (react + flick + 90));
-      const p1End = Math.min(tot, react + flick);
+      // 재지 못한 값은 그리지 않는다
+      const react = h.avgReact || null, flick = h.avgFlick || null, tot = Math.round(h.avgTime) || null;
+      const p1End = react && flick ? Math.min(tot ?? Infinity, react + flick) : null, ms = v => v == null ? '기록 없음' : `${v} ms`;
       return {
         label: `${h.round + 1}R`,
-        s1: tot, s2: p1End, s3: Math.min(p1End, react),
-        tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>총 제압 시간: ${tot} ms</span><span>출발 반응: ${react} ms · 1차 플릭: ${flick} ms</span><span>2차 미세 보정·클릭: ${Math.max(0, tot - p1End)} ms</span>`,
+        s1: tot, s2: p1End, s3: react,
+        tip: `<b>라운드 ${h.round + 1} · ${h.name}</b><span>총 제압 시간: ${ms(tot)}</span><span>출발 반응: ${ms(react)} · 1차 플릭: ${ms(flick)}</span><span>2차 미세 보정·클릭: ${ms(tot && p1End ? Math.max(0, tot - p1End) : null)}</span>`,
       };
     });
     series = [
@@ -239,16 +257,15 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
       cap = '같은 게임과 DPI로 측정한 에임 점수(초록)와 첫 클릭 명중률(파랑)입니다.';
       yUnit = ''; lo = 0; hi = 100; stepY = 25;
       pts = sameRuns.map((r, idx) => {
-        const sc = r.aimScore ?? r.totalScore;
+        const sc = r.totalScore ?? null;
         const fr = r.firstRate;
         const firstBasis = r.firstBasis ?? 'clicks';
         const basisLabel = firstBasis === 'targets' ? '전체 표적 기준' : firstBasis === 'clicks' ? '클릭한 표적 기준' : '집계 기준 미상';
         const counts = firstBasis === 'targets' && Number.isFinite(r.firstHits) && Number.isFinite(r.n) ? ` · ${r.firstHits}/${r.n}` : '';
-        const scoreLabel = r.aimScore != null ? '후반 에임 점수' : '에임 점수';
         return {
           label: `${idx + 1}판`,
           s1: sc, s2: fr, firstBasis,
-          tip: `<b>${idx + 1}번째 측정 (${r.cross ? '교차 확인' : '기본 측정'})</b><span>종료 감도: ${fmtExact(g, r.sens)} (${['유지', '데이터 부족', '변경 권장'].includes(r.status) ? r.status : '이전 판 측정'})</span><span>${scoreLabel}: ${Number.isFinite(sc) ? sc + '점' : '기록 없음'}</span><span>첫 클릭 명중률: ${Number.isFinite(fr) ? fr + '% (' + basisLabel + ')' + counts : '기록 없음'}</span>${r.avgTime ? `<span>평균 제압 시간: ${r.avgTime} ms</span>` : ''}`,
+          tip: `<b>${idx + 1}번째 측정 (${r.cross ? '교차 확인' : '기본 측정'})</b><span>종료 감도: ${fmtExact(g, r.sens)} (${['유지', '데이터 부족', '변경 권장'].includes(r.status) ? r.status : '이전 판 측정'})</span><span>에임 점수: ${Number.isFinite(sc) ? sc + '점' : '기록 없음'}</span><span>첫 클릭 명중률: ${Number.isFinite(fr) ? fr + '% (' + basisLabel + ')' + counts : '기록 없음'}</span>${r.avgTime ? `<span>평균 제압 시간: ${r.avgTime} ms</span>` : ''}`,
         };
       });
       if (pts.some((p, i) => i > 0 && p.firstBasis !== pts[i - 1].firstBasis)) {
@@ -269,7 +286,8 @@ function drawAimTabChart(box, tab, g, H, sameRuns, sum) {
 
 // 가로축이 순서(라운드·회차)인 선 그래프. pts: { label, tip, [series.key]: 값 }, band: 색칠할 세로 구간
 export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, series, band = null }) {
-  const W = 760, HT = 240, L = 52, Rm = 48, T = 28, B = 34;
+  // 좁은 화면에서는 그림을 줄이지 않고 폭을 좁혀 글자 크기를 지킨다
+  const W = (box.clientWidth || window.innerWidth) < 560 ? 400 : 760, HT = 240, L = 52, Rm = 48, T = 28, B = 34;
   const n = Math.max(2, pts.length);
   const X = i => L + (W - L - Rm) * (pts.length === 1 ? 0.5 : i / (n - 1));
   const Y = v => T + (HT - T - B) * (1 - clamp((v - lo) / Math.max(1e-6, hi - lo), 0, 1));
@@ -280,7 +298,7 @@ export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, ser
     grid += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 8}" y="${y}" dy="4" text-anchor="end" font-size="11.5" fill="var(--text-secondary)">${v}${yUnit}</text>`;
   }
   const bandSvg = band ? `<rect x="${L}" y="${Y(band.y1).toFixed(1)}" width="${W - L - Rm}" height="${Math.max(2, Y(band.y0) - Y(band.y1)).toFixed(1)}" fill="rgba(27,175,122,.09)"/>` : '';
-  const every = Math.ceil(pts.length / 12);   // 회차가 많으면 이름을 건너뛰어 적는다
+  const wide = Math.max(...pts.map(p => String(p.label).length)) * 8 + 6, every = Math.max(1, Math.ceil(pts.length * wide / (W - L - Rm)));   // 회차가 많으면 이름을 건너뛰어 적는다
   const xl = pts.map((p, i) => i % every ? '' : `<text x="${X(i).toFixed(1)}" y="${HT - 10}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${p.label}</text>`).join('');
 
   let pathsSvg = '';
@@ -321,7 +339,9 @@ export function plotLines(box, { title, cap, yUnit = '', lo, hi, stepY, pts, ser
   const valLabels = pts.map((p, i) => {
     if (!Number.isFinite(p[s0.key])) return '';
     if (pts.length > 5 && i !== 0 && i !== pts.length - 1 && i !== Math.floor(pts.length / 2)) return '';
-    const yv = Y(p[s0.key]), up = yv > T + 20;
+    // 위쪽에 다른 선의 점이 가까이 있으면 숫자를 아래에 적는다
+    const yv = Y(p[s0.key]), near = from => series.some(s => s !== s0 && Number.isFinite(p[s.key]) && (Y(p[s.key]) - yv) * from > -2 && (Y(p[s.key]) - yv) * from < 28);
+    const up = yv > T + 20 && (!near(-1) || near(1) || yv > HT - B - 24);
     return `<text x="${X(i).toFixed(1)}" y="${(yv + (up ? -10 : 19)).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text-primary)">${p[s0.key]}${yUnit}</text>`;
   }).join('');
   const stepW = (W - L - Rm) / Math.max(1, pts.length - 1);
