@@ -126,11 +126,12 @@ export function showResult() {
   const runs = [...(my.runs || []), {
     rev: REC.rev, firstBasis: REC.firstBasis,
     sens: S.sens, dpi, yaw: g.yaw, at: Date.now(), note: H.at(-1).note, cross: !!X, conditions,
-    aimScore: aimSummary.lateScore, totalScore: aimSummary.totalScore,
+    totalScore: aimSummary.totalScore,
     firstRate: aimSummary.totalFirstRate, firstHits: aimSummary.totFirstHits, n: aimSummary.totN, avgTime: aimSummary.totalTime,
     clickOff: aimSummary.totalOff, tp: aimSummary.totalTp,
     bias: !X && observed.interval ? +observed.mean.toFixed(4) : null,
     dirs: directionCounts(aimSummary.allTrials),
+    ...(aimSummary.phases ? Object.fromEntries(['react', 'flick', 'finish'].map(k => [k, Math.round(aimSummary.phases[k])])) : {}),
   }].slice(-KEEP.runs);
   const same = runs.filter(r => r && Number.isFinite(r.sens) && r.sens > 0 && r.dpi === dpi && Math.abs(r.yaw / g.yaw - 1) < 1e-6);
   const comparable = same.filter(r => r.conditions === conditions);
@@ -229,7 +230,7 @@ export function showResult() {
     const cross = { start, candidate: S.candidate, evidence: S.evidence };
     el.inSens.value = S.candidate; onInput(); startRun(performance.now(), { cross });
   });
-  if (aimSummary.totClicks) renderAimDashboard($('aimDash'), g, H, comparable, aimSummary);
+  if (aimSummary.totClicks) renderAimDashboard($('aimDash'), g, H, comparable, aimSummary, drill => { el.inSens.value = S.decision.value; onInput(); startPractice({ drill, len: 60 }); });
   renderDecision();
   $('btnCopy').addEventListener('click', async e => {
     const b = e.currentTarget;
@@ -239,7 +240,7 @@ export function showResult() {
   $('btnAgain').addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(); });
   $('btnLadderFromResult')?.addEventListener('click', () => { el.inSens.value = S.decision.value; onInput(); startRun(performance.now(), { ladder: true }); });
   bindShare($('btnShare'), () => ({ eyebrow: `${g.name} · 8라운드 측정`, value: fmtSens(g, S.decision.value), caption: `감도 판정 · ${S.decision.status}`, accent: g.color,
-    stats: [['한 바퀴 거리', cm360(g, S.decision.value, dpi).toFixed(1) + ' cm'], ['마우스', dpi + ' DPI'], ['첫 클릭 명중률', aimSummary.totalFirstRate + '%'], ['명중 시간', aimSummary.totalTime ? (aimSummary.totalTime / 1000).toFixed(2) + '초' : '-'], ['에임 점수', aimSummary.lateScore + '점']] }));
+    stats: [['한 바퀴 거리', cm360(g, S.decision.value, dpi).toFixed(1) + ' cm'], ['마우스', dpi + ' DPI'], ['첫 클릭 명중률', aimSummary.totalFirstRate + '%'], ['명중 시간', aimSummary.totalTime ? (aimSummary.totalTime / 1000).toFixed(2) + '초' : '-'], ['에임 점수', aimSummary.totalScore + '점']] }));
   $('btnBack').addEventListener('click', () => { const v = S.decision.value; toMenu(); el.inSens.value = v; onInput(); });
   $('btnTrackFromResult').addEventListener('click', () => startTrack({ keep: true, sens: S.decision.value }));
   const clr = $('btnClearRuns');

@@ -17,7 +17,12 @@
 | Aimlabs+ Universal Sensitivity Finder | 과제별로 감도를 바꾸며 반복 성과를 비교합니다. [공식 소개](https://www.youtube.com/watch?v=9tSe_PUfCok) | 추천 후보를 원래 설정과 비교할 때 표적의 방향·거리·크기를 맞추고 사용 순서를 교대합니다. |
 | SteelSeries 3D Aim Trainer | Aerox 3 Wireless Gen 2와 연결해 선택한 게임의 감도를 찾고 다른 게임으로 변환합니다. [공식 안내](https://support.steelseries.com/hc/en-us/articles/44880490960525-3D-Aim-Trainer-Sensitivity-Tools) | 기존 게임 선택과 회전 거리 환산을 유지합니다. 환산값은 같은 물리적 회전 거리 기준입니다. |
 
-## 감도를 바꾸는 기준 (6.20)
+## 감도를 바꾸는 기준 (6.21)
+
+6.21은 판정 기준을 그대로 두고 두 가지를 바꿨습니다.
+
+- **에임 점수**: 마지막 세 라운드의 평균에서 여덟 라운드 전체의 평균으로 바꿨습니다. 실력이 일정한 가상 사용자 150판에서 점수의 표준편차가 3.6~4.4점에서 2.4~2.7점으로 줄었고, 첫 움직임의 흔들림을 9%에서 7%로 줄인 차이가 흔들림의 1.2~1.5배에서 1.7~2.0배로 더 뚜렷하게 보였습니다. 전체 점수는 전부터 함께 저장해 와서 지난 기록도 새 기준으로 이어집니다. 표적 종류의 개수를 판마다 고정하는 방법도 재 봤지만 흔들림이 거의 줄지 않아 넣지 않았습니다.
+- **시간 나누기**(`js/phases.js`): 멈춰 있는 표적을 맞히는 시간을 반응, 첫 이동, 마무리로 나눕니다. 첫 이동이 표적 밖에서 끝나 더 든 시간이 마무리 시간의 절반 이상이면 정밀 플릭을, 아니면 미세 조정을 권합니다. 절반이라는 기준은 연구가 아니라 직접 정한 값입니다. 재지 못한 라운드에 190ms 같은 임의의 값을 그리던 것도 없앴습니다.
 
 6.20은 판정 기준을 그대로 두고 결과 화면의 변화 표시를 고쳤습니다. 이전에는 1~3라운드와 6~8라운드의 값을 그대로 견줬는데, 라운드마다 과제가 달라 실력이 일정한 가상 사용자 120판 중 119판에서 네 항목 중 하나 이상이 변했다고 나왔습니다. 이제 다음 두 가지로 견줍니다(`js/trend.js`).
 
@@ -196,7 +201,7 @@ GitHub Actions가 `main` 푸시와 PR마다 위 두 검사를 실행합니다. �
 
 가상 기록 비교는 6.9 커밋을 포함한 Git 체크아웃에서 `node tests/compare-simulation.cjs`로 재현합니다.
 
-코드는 빌드 없이 브라우저가 바로 읽는 ES 모듈입니다. 시작점은 `js/main.js`이고, 판정 계산은 `benchmark.js`·`ladder.js`·`tracking.js`·`analysis.js`, 표적 하나의 측정은 `trial.js`, 진행은 `run.js`·`comparison.js`·`ladder-run.js`·`tracking-run.js`·`practice.js`, 약한 방향 찾기는 `directions.js`, 실력 변화의 비교는 `trend.js`, 백업은 `backup.js`, 판정 문구와 다음에 할 일은 `advice.js`, 화면은 `engine.js`·`arenas.js`·`hud.js`·`result.js`·`history.js`에 있습니다. 여러 모듈이 함께 쓰는 상태는 `state.js`에 모았습니다. 모듈은 `file://`로 열리지 않으니 로컬에서는 `npx serve` 같은 정적 서버로 여세요.
+코드는 빌드 없이 브라우저가 바로 읽는 ES 모듈입니다. 시작점은 `js/main.js`이고, 판정 계산은 `benchmark.js`·`ladder.js`·`tracking.js`·`analysis.js`, 표적 하나의 측정은 `trial.js`, 진행은 `run.js`·`comparison.js`·`ladder-run.js`·`tracking-run.js`·`practice.js`, 약한 방향 찾기는 `directions.js`, 실력 변화의 비교는 `trend.js`, 시간 나누기는 `phases.js`, 백업은 `backup.js`, 판정 문구와 다음에 할 일은 `advice.js`, 화면은 `engine.js`·`arenas.js`·`hud.js`·`result.js`·`history.js`에 있습니다. 여러 모듈이 함께 쓰는 상태는 `state.js`에 모았습니다. 모듈은 `file://`로 열리지 않으니 로컬에서는 `npx serve` 같은 정적 서버로 여세요.
 
 브라우저에 저장하는 키는 이름을 통일하기 전의 `aimfit.*`를 그대로 씁니다. 바꾸면 지난 기록이 이어지지 않습니다.
 

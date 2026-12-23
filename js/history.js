@@ -60,7 +60,7 @@ export function showHistory(id = G.gameId, exact = false, msg = '') {
   el.menu.hidden = true;
   const blocks = [];
   if (runs.length) blocks.push(`<h3 class="sec">감도 측정 · ${runs.length}번</h3><div class="dash-viz" id="histRuns"></div>
-    ${table(['날짜', '감도', '판정', '에임 점수', '첫 클릭 명중', '명중 시간'], runs.slice(-10).reverse().map(r => [day(r.at), sens({ ...r, sens: r.chosen ?? r.sens }), r.status ?? '-', r.aimScore ?? '-', Number.isFinite(r.firstRate) ? r.firstRate + '%' : '-', secs(r.avgTime)]))}`);
+    ${table(['날짜', '감도', '판정', '에임 점수', '첫 클릭 명중', '명중 시간'], runs.slice(-10).reverse().map(r => [day(r.at), sens({ ...r, sens: r.chosen ?? r.sens }), r.status ?? '-', r.totalScore ?? '-', Number.isFinite(r.firstRate) ? r.firstRate + '%' : '-', secs(r.avgTime)]))}`);
   if (runs.length) blocks.push(directionBlock(runs));
   if (series.length || noise.length) blocks.push(ladderBlock(g, series, steadiness(id)));
   if (track.length) blocks.push(`<h3 class="sec">트래킹 연습 · ${track.length}번</h3><div class="dash-viz" id="histTrack"></div>`);
@@ -84,7 +84,7 @@ export function showHistory(id = G.gameId, exact = false, msg = '') {
   if (runs.length) {
     const same = sameAsLast(runs, ['sens', 'dpi', 'yaw', 'conditions', 'firstBasis']);
     plotLines($('histRuns'), { title: `에임 점수와 첫 클릭 명중률 · 감도 ${sens(same[0])}`, cap: `조건이 같은 ${same.length}번입니다.`, yUnit: '', lo: 0, hi: 100, stepY: 25,
-      pts: same.map((r, i) => ({ label: `${i + 1}`, s1: r.aimScore ?? r.totalScore, s2: r.firstRate, tip: `<b>${day(r.at)}</b><span>에임 점수 ${r.aimScore ?? r.totalScore ?? '-'}</span><span>첫 클릭 명중 ${r.firstRate ?? '-'}%</span><span>명중 시간 ${secs(r.avgTime)}</span>` })),
+      pts: same.map((r, i) => ({ label: `${i + 1}`, s1: r.totalScore, s2: r.firstRate, tip: `<b>${day(r.at)}</b><span>에임 점수 ${r.totalScore ?? '-'}</span><span>첫 클릭 명중 ${r.firstRate ?? '-'}%</span><span>명중 시간 ${secs(r.avgTime)}</span>` })),
       series: [{ key: 's1', name: '에임 점수', color: GREEN }, { key: 's2', name: '첫 클릭 명중률 (%)', color: BLUE }] });
   }
   if (track.length) {
