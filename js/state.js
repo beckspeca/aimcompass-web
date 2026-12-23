@@ -14,11 +14,11 @@ export let S = null;   // 진행 중인 측정
 export const setS = v => { S = v; };
 
 // 화면에 표시하고 기록에 남기는 판 번호
-export const APP_REV = '6.21';
+export const APP_REV = '6.22';
 
 // id 로 찾아 둔 화면 요소
 export const el = {};
-for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudCountLabel', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'btnPractice', 'btnPracticeEnd', 'practiceBox', 'practiceDrill', 'practiceDir', 'practiceDirRow', 'practiceLen', 'btnPracticeGo', 'btnPracticeClose', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary', 'rulerZone', 'rulerMark', 'rulerTicks', 'startMeta', 'session', 'touchNote']) el[id] = $(id);
+for (const id of ['crosshair', 'hud', 'hudSens', 'hudCm', 'hudRound', 'hudPips', 'hudCount', 'hudCountLabel', 'hudAcc', 'hudHint', 'card', 'menu', 'games', 'inDpi', 'inSens', 'inFov', 'fovFixed', 'rowFov', 'rowYaw', 'inYaw', 'lblSens', 'derived', 'menuError', 'btnStart', 'btnTrack', 'optSound', 'optFull', 'rowFull', 'optQual', 'envInfo', 'menuRec', 'btnMenuRecSave', 'btnMenuRecClear', 'menuRecMsg', 'btnCalib', 'calib', 'calibMsg', 'calibOut', 'btnCalibGo', 'btnCalibUse', 'btnCalibFix', 'btnCalibClose', 'previewTag', 'pause', 'pauseMsg', 'btnResume', 'btnFull', 'btnQuit', 'btnPractice', 'btnPracticeEnd', 'practiceBox', 'practiceDrill', 'practiceDir', 'practiceDirRow', 'practiceAdapt', 'practiceLen', 'btnPracticeGo', 'btnPracticeClose', 'result', 'resultSheet', 'cfgBadge', 'btnCfgReset', 'cfgSize', 'cfgDist', 'cfgCount', 'cfgStyle', 'cfgSpeed', 'cfgTune', 'cfgChShape', 'cfgChColor', 'cfgTColor', 'chMini', 'cfgSummary', 'rulerZone', 'rulerMark', 'rulerTicks', 'startMeta', 'session', 'touchNote']) el[id] = $(id);
 
 // 설정과 요약 기록 (localStorage). 이름을 AimCompass로 통일하기 전의 키(aimfit.*)를 그대로 써야 지난 기록이 이어진다
 export const store = {

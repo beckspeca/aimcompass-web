@@ -11,8 +11,8 @@ import { makeBackup, mergeBackup, readBackup } from './backup.js';
 import { saveFile } from './record.js';
 import { plotLines } from './dashboard.js';
 import { DRILLS } from './practice.js';
-import { DIR_NAMES, repeatedDirections } from './directions.js';
-import { directionNote } from './advice.js';
+import { DIR_NAMES, practiceEffect, repeatedDirections } from './directions.js';
+import { directionNote, effectText } from './advice.js';
 
 const day = at => at ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '-';
 const BLUE = '#338ced', GREEN = '#1baf7a', ORANGE = '#c98500';
@@ -44,11 +44,11 @@ function ladderBlock(g, groups, steady) {
 }
 
 // 조건이 같은 최근 판을 합친 방향별 첫 클릭 명중. 한 번도 나오지 않은 방향은 빈칸으로 둔다
-function directionBlock(runs) {
-  const got = repeatedDirections(runs);
+function directionBlock(runs, practice) {
+  const got = repeatedDirections(runs), effect = practiceEffect(runs, practice);
   if (!got.runs) return '';
   const gap = d => d.gap == null || d.n < 8 ? '자료 부족' : `${d.gap > 0 ? '+' : ''}${Math.round(d.gap * 100) || 0}%p`;
-  return `<h3 class="sec">방향별 첫 클릭 명중 · 최근 ${got.runs}판</h3><p id="histDirNote">${directionNote(got, null)}</p>
+  return `<h3 class="sec">방향별 첫 클릭 명중 · 최근 ${got.runs}판</h3><p id="histDirNote">${directionNote(got, null)}</p>${effect ? `<p>${effectText(effect)}</p>` : ''}
     ${table(['표적 방향', '표적 수', '첫 클릭 명중', '다른 방향과 차이'], got.stats.map(d => [d.name, d.n, d.n < 3 ? '—' : Math.round(d.rate * 100) + '%', gap(d)]))}
     <p class="fine">차이는 크기와 거리가 비슷한 표적끼리 견준 값입니다.</p>`;
 }
@@ -61,7 +61,7 @@ export function showHistory(id = G.gameId, exact = false, msg = '') {
   const blocks = [];
   if (runs.length) blocks.push(`<h3 class="sec">감도 측정 · ${runs.length}번</h3><div class="dash-viz" id="histRuns"></div>
     ${table(['날짜', '감도', '판정', '에임 점수', '첫 클릭 명중', '명중 시간'], runs.slice(-10).reverse().map(r => [day(r.at), sens({ ...r, sens: r.chosen ?? r.sens }), r.status ?? '-', r.totalScore ?? '-', Number.isFinite(r.firstRate) ? r.firstRate + '%' : '-', secs(r.avgTime)]))}`);
-  if (runs.length) blocks.push(directionBlock(runs));
+  if (runs.length) blocks.push(directionBlock(runs, practice));
   if (series.length || noise.length) blocks.push(ladderBlock(g, series, steadiness(id)));
   if (track.length) blocks.push(`<h3 class="sec">트래킹 연습 · ${track.length}번</h3><div class="dash-viz" id="histTrack"></div>`);
   if (practice.length) blocks.push(`<div class="sec-row"><h3 class="sec">자유 연습 · ${practice.length}번</h3><label class="pick">과제 <select id="histDrill">${DRILLS.filter(d => practice.some(h => h.drill === d.id)).map(d => `<option value="${d.id}">${d.name}</option>`).join('')}</select></label></div>
@@ -94,9 +94,10 @@ export function showHistory(id = G.gameId, exact = false, msg = '') {
   }
   if (practice.length) {
     const draw = () => {
-      const same = sameAsLast(practice.filter(h => h.drill === $('histDrill').value), ['sens', 'dpi', 'yaw', 'cfg', 'dir']);
-      const tip = h => `<b>${day(h.at)}</b><span>첫 클릭 명중 ${h.first}% · 표적 ${h.n}개</span><span>명중 시간 ${secs(h.ms)}</span>`, cap = `${same[0].dir == null ? '' : DIR_NAMES[same[0].dir] + ' 표적 · '}감도 ${sens(same[0])} · 조건이 같은 ${same.length}번`;
-      plotLines($('histFirst'), { title: '첫 클릭 명중률', cap, yUnit: '%', lo: 0, hi: 100, stepY: 25, pts: same.map((h, i) => ({ label: `${i + 1}`, s1: h.first, tip: tip(h) })), series: [{ key: 's1', name: '첫 클릭 명중률', color: BLUE }] });
+      const same = sameAsLast(practice.filter(h => h.drill === $('histDrill').value), ['sens', 'dpi', 'yaw', 'cfg', 'dir', 'adapt']);
+      const tip = h => `<b>${day(h.at)}</b><span>${h.adapt ? `표적 크기 ${h.size}%` : `첫 클릭 명중 ${h.first}%`} · 표적 ${h.n}개</span><span>명중 시간 ${secs(h.ms)}</span>`, cap = `${same[0].dir == null ? '' : DIR_NAMES[same[0].dir] + ' 표적 · '}감도 ${sens(same[0])} · 조건이 같은 ${same.length}번`;
+      if (same[0].adapt) plotLines($('histFirst'), { title: '열에 일곱쯤 맞히는 표적 크기', cap: `${cap}. 작을수록 좋습니다.`, yUnit: '%', lo: 0, hi: Math.ceil(Math.max(120, ...same.map(h => h.size || 0)) / 40) * 40, stepY: 40, pts: same.map((h, i) => ({ label: `${i + 1}`, s1: h.size, tip: tip(h) })), series: [{ key: 's1', name: '표적 크기', color: BLUE }] });
+      else plotLines($('histFirst'), { title: '첫 클릭 명중률', cap, yUnit: '%', lo: 0, hi: 100, stepY: 25, pts: same.map((h, i) => ({ label: `${i + 1}`, s1: h.first, tip: tip(h) })), series: [{ key: 's1', name: '첫 클릭 명중률', color: BLUE }] });
       const top = Math.max(500, ...same.map(h => h.ms || 0)), stepY = top > 1600 ? 1000 : top > 800 ? 500 : 250;
       plotLines($('histTime'), { title: '평균 명중 시간', cap: '낮을수록 빠릅니다.', yUnit: 'ms', lo: 0, hi: Math.ceil(top * 1.1 / stepY) * stepY, stepY, pts: same.map((h, i) => ({ label: `${i + 1}`, s1: h.ms || null, tip: tip(h) })), series: [{ key: 's1', name: '평균 명중 시간', color: ORANGE }] });
     };

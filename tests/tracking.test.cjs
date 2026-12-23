@@ -29,7 +29,8 @@ test('늦게 따라가면 뒤처짐(음수), 미리 가면 앞섬(양수)으로 
 
 test('덜 움직이거나 더 움직인 추적은 앞뒤 치우침 없이도 거리 비율로 알려 준다', () => {
   const short = play((c, t) => { const p = T.trkPos(c, t); return { y: p.y * 0.8, p: p.p }; });
-  assert.ok(Math.abs(short.s.lag) < 0.05);
+  // 경로의 시작 위상이 무작위라 왕복이 덜 지워진 만큼 남는다 (3000번에서 최대 0.09도). 조언이 나오는 기준은 0.6도다
+  assert.ok(Math.abs(short.s.lag) < 0.15);
   assert.equal(short.s.gain, 0.8);
   assert.ok(T.trkAdvice(short.o, [short.s]).some(line => line.includes('80%')));
   const long = play((c, t) => { const p = T.trkPos(c, t); return { y: p.y * 1.2, p: p.p }; });

@@ -14,11 +14,11 @@ import { envParts } from './input.js';
 import { noteWord, biasWord, biasMeter } from './hud.js';
 import { summarizeAimRun, renderAimDashboard, renderRadar, radarValues } from './dashboard.js';
 import { ladderValuesFor, wideValuesFor } from './ladder-run.js';
-import { directionNote, resultNext, verdictText } from './advice.js';
+import { directionNote, effectText, resultNext, verdictText } from './advice.js';
 import { startPractice } from './practice.js';
 import { bindShare } from './share.js';
 import { KEEP } from './backup.js';
-import { DIR_NAMES, directionCounts, repeatedDirections, weakOnce } from './directions.js';
+import { DIR_NAMES, directionCounts, practiceEffect, repeatedDirections, weakOnce } from './directions.js';
 
 export function updateDecision(session) {
   const start = session.cross?.start ?? session.startSens;
@@ -69,7 +69,7 @@ function renderNext(d) {
   const here = { game: S.game, sens: d.value, dpi: S.dpi };
   const n = busy ? null : resultNext({ status: d.status, evidence: S.evidence, value: fmtSens(S.game, d.value), slow: S.jams > 0 || S.hist.some(h => h.note === 'fps'), canLadder: ladderValuesFor(here).some((v, i) => i && v != null) });
   const go = { again: ['다시 재기', () => $('btnAgain').click()], ladder: ['위아래 감도 비교', () => { el.inSens.value = d.value; onInput(); startRun(performance.now(), { ladder: true }); }],
-    practice: ['자유 연습', () => { el.inSens.value = d.value; onInput(); startPractice({ ...(S.weakDir == null ? { drill: 'mix' } : { drill: 'dir', dir: S.weakDir }), len: 60 }); }] }[n?.act];
+    practice: ['자유 연습', () => { el.inSens.value = d.value; onInput(); startPractice({ ...(S.weakDir == null ? { drill: 'mix' } : { drill: 'dir', dir: S.weakDir, adapt: true }), len: 60 }); }] }[n?.act];
   box.innerHTML = !n ? '' : `<div class="nextstep"><div><b>다음에 할 일: ${n.title}</b><p>${n.body}</p></div>${go ? `<button class="primary" type="button">${go[0]}</button>` : ''}</div>`;
   if (go) box.querySelector('button').addEventListener('click', go[1]);
 }
@@ -138,6 +138,7 @@ export function showResult() {
   // 이번 판과 조건이 같은 최근 판을 합쳐 되풀이되는 약한 방향을 찾고, 없으면 이번 판만 본다
   const repeated = repeatedDirections(same), once = weakOnce(runs.at(-1).dirs);
   S.weakDir = (repeated.weak ?? once)?.dir ?? null;
+  const effect = practiceEffect(same, saved.practice?.[g.id] || []);
   S.tendency = X ? { n: 0, sign: 0 } : ladder.tendency(comparable.filter(r => r.sens === S.startSens && Number.isFinite(r.bias)).map(r => r.bias).slice(-8), [TUNE.LO, TUNE.HI]);
 
   const runsHtml = `<h3 class="sec">최근 측정 · ${g.name}, ${dpi} DPI</h3>
@@ -185,7 +186,7 @@ export function showResult() {
     <p class="fine">${X ? '교차 확인 · 후보에서 측정한 유효 라운드 ' + observed.rounds + '회, 정지 표적 적중 ' + observed.hits + '개. ' : ''}${envParts().join(' · ')}${S.jams ? ' · 지연 표적 ' + S.jams + '개' : ''}${S.small ? ' · 작은 창에서 측정' : ''}</p>
     <div class="sec-row"><h3 class="sec">방향별 정확도</h3>
     <label class="pick">측정 구간 <select id="directionRound"><option value="">전체 라운드</option>${H.map(h => `<option value="${h.round}">${h.round+1}. ${h.name}</option>`).join('')}</select></label></div>
-    <div class="radar"><div class="dash-viz" id="radarChart"></div><div><p id="radarNote">${directionNote(repeated, once)}</p>${S.weakDir == null ? '' : `<button type="button" class="ghost" id="btnWeakDir">${DIR_NAMES[S.weakDir]} 집중 연습</button>`}<div class="tbl" id="radarTable"></div></div></div>
+    <div class="radar"><div class="dash-viz" id="radarChart"></div><div><p id="radarNote">${directionNote(repeated, once)}</p>${effect ? `<p id="dirEffect">${effectText(effect)}</p>` : ''}${S.weakDir == null ? '' : `<button type="button" class="ghost" id="btnWeakDir">${DIR_NAMES[S.weakDir]} 집중 연습</button>`}<div class="tbl" id="radarTable"></div></div></div>
     <p class="fine">가운데에서 멀수록 정확합니다. 방향 이름 아래의 숫자는 첫 클릭 명중률입니다. 좌우에는 먼 표적이 많아 그래프에서 낮게 나오기 쉬우므로, 약한 방향은 크기와 거리가 비슷한 표적끼리 견줘 찾습니다. 첫 조준 정확도는 첫 움직임이 표적 자리에 얼마나 가깝게 멈췄는지이며, 움직이는 표적은 뺐습니다.</p>
     <div id="aimDash"></div>
     <details class="fold" id="foldDetail"><summary>방향별, 라운드별 기록</summary><div class="fold-body">
@@ -222,7 +223,7 @@ export function showResult() {
     $('directionTable').innerHTML = `<table><thead><tr><th>표적 방향</th><th>표적 수</th><th>첫 클릭 명중</th><th>유효 움직임</th><th>첫 조준 오차</th></tr></thead><tbody>${rows}</tbody></table>`;
   };
   directionRound.addEventListener('change', drawDirections);
-  $('btnWeakDir')?.addEventListener('click', () => { const dir = S.weakDir; el.inSens.value = S.decision.value; onInput(); startPractice({ drill: 'dir', dir, len: 60 }); });
+  $('btnWeakDir')?.addEventListener('click', () => { const dir = S.weakDir; el.inSens.value = S.decision.value; onInput(); startPractice({ drill: 'dir', dir, len: 60, adapt: true }); });
   drawDirections();
 
   $('btnCompare').addEventListener('click', () => startComparison([start, S.candidate]));

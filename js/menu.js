@@ -103,7 +103,7 @@ export function buildMenu() {
   el.practiceDrill.addEventListener('change', syncPracticeDir);
   el.btnPractice.addEventListener('click', openPractice);
   el.btnPracticeClose.addEventListener('click', () => { closePractice(); el.btnPractice.focus(); });
-  el.btnPracticeGo.addEventListener('click', () => startPractice({ drill: el.practiceDrill.value, dir: +el.practiceDir.value, len: +el.practiceLen.value }));
+  el.btnPracticeGo.addEventListener('click', () => startPractice({ drill: el.practiceDrill.value, dir: +el.practiceDir.value, len: +el.practiceLen.value, adapt: el.practiceAdapt.checked }));
   el.practiceBox.addEventListener('keydown', e => { if (e.key === 'Escape') el.btnPracticeClose.click(); });
   $('btnHistory').addEventListener('click', () => showHistory());
   if (el.btnMenuRecSave) el.btnMenuRecSave.addEventListener('click', () => {
