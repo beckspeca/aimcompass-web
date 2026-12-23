@@ -479,10 +479,3 @@ export function renderRadar(box, profile) {
   });
   svg.addEventListener('mouseleave', () => { tip.hidden = true; });
 }
-
-// 전체보다 눈에 띄게 낮은 방향 하나. 표적이 5개보다 적거나 차이가 15%p 미만이면 말하지 않는다
-export function weakDirection(profile) {
-  const n = profile.reduce((s, d) => s + d.targets, 0), all = n ? profile.reduce((s, d) => s + d.firstHits, 0) / n : 0;
-  const low = profile.filter(d => d.targets >= 5).sort((a, b) => a.firstHits / a.targets - b.firstHits / b.targets)[0];
-  return low && all - low.firstHits / low.targets >= 0.15 ? { ...low, all } : null;
-}

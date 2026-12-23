@@ -51,3 +51,14 @@ export function changedAt({ runs = [], ladder = [] }, sens, dpi) {
   const said = Math.max(at(mine(runs).filter(r => r.confirmed && r.chosen === sens && r.sens !== sens)), at(mine(ladder).filter(e => e.closed === 'change' && e.chosen === sens)));
   return said && at(mine(ladder).filter(e => e.sens === sens)) < said ? said : 0;
 }
+
+// 방향별 정확도 옆의 한 문장. repeated: 조건이 같은 최근 판의 합, once: 이번 판에서만 본 약한 방향
+export function directionNote({ runs, weak, stats }, once) {
+  const low = d => `비슷한 표적을 다른 방향에서 쏠 때보다 첫 클릭 명중률이 약 ${Math.round(-d.gap * 100)}%p 낮습니다`;
+  if (weak) return `${weak.name} 방향이 되풀이해서 약합니다. 최근 ${runs}판의 ${weak.name} 표적 ${weak.n}개에서 ${low(weak)}.`;
+  if (once) {
+    const all = stats[once.dir];
+    return `이번 판은 ${once.name}에서 ${low(once)}. ` + (runs < 3 ? '한 판으로는 우연일 수 있어, 같은 조건으로 세 판을 재면 되풀이되는지 알려 드립니다.' : `최근 ${runs}판을 합치면 ${all.gap < 0 ? `차이가 ${Math.round(-all.gap * 100)}%p라` : '낮지 않아'} 아직 되풀이되는 약점으로 보지 않습니다.`);
+  }
+  return runs < 3 ? `뚜렷하게 약한 방향은 없습니다. 같은 조건으로 세 판을 재면 작은 차이까지 합쳐서 봅니다 (지금 ${runs}판).` : `최근 ${runs}판을 합쳐도 뚜렷하게 약한 방향은 없습니다.`;
+}

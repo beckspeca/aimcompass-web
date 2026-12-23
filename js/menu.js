@@ -14,7 +14,8 @@ import { ladderChoice } from './ladder-run.js';
 import { startTrack } from './tracking-run.js';
 import { fsEl, fsOk, enterFull, exitFull, requestLock } from './input.js';
 import { CAL, openCalib, calibFix, closeCalib } from './calib.js';
-import { DRILLS, closePractice, finishPractice, openPractice, startPractice } from './practice.js';
+import { DRILLS, closePractice, finishPractice, openPractice, startPractice, syncPracticeDir } from './practice.js';
+import { DIR_NAMES } from './directions.js';
 import { showHistory } from './history.js';
 
 export function readCfg() {
@@ -98,9 +99,11 @@ export function buildMenu() {
   el.btnQuit.addEventListener('click', () => toMenu());
   el.btnPracticeEnd.addEventListener('click', () => finishPractice());
   el.practiceDrill.innerHTML = DRILLS.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+  el.practiceDir.innerHTML = DIR_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  el.practiceDrill.addEventListener('change', syncPracticeDir);
   el.btnPractice.addEventListener('click', openPractice);
   el.btnPracticeClose.addEventListener('click', () => { closePractice(); el.btnPractice.focus(); });
-  el.btnPracticeGo.addEventListener('click', () => startPractice({ drill: el.practiceDrill.value, len: +el.practiceLen.value }));
+  el.btnPracticeGo.addEventListener('click', () => startPractice({ drill: el.practiceDrill.value, dir: +el.practiceDir.value, len: +el.practiceLen.value }));
   el.practiceBox.addEventListener('keydown', e => { if (e.key === 'Escape') el.btnPracticeClose.click(); });
   $('btnHistory').addEventListener('click', () => showHistory());
   if (el.btnMenuRecSave) el.btnMenuRecSave.addEventListener('click', () => {

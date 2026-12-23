@@ -265,6 +265,7 @@ h2 { margin: 20px 0 9px; font-size: 14px; font-weight: 700; }
 .radar { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 28px; align-items: center; }
 .radar .dash-legend { justify-content: center; }
 .radar p { margin: 0 0 10px; }
+#btnWeakDir { margin: 0 0 12px; }
 .compass { display: grid; grid-template-columns: 290px 1fr; gap: 28px; align-items: center; }
 .compass svg { display: block; width: 100%; max-width: 290px; margin: 0 auto; }
 .compass text { font-family: var(--num); font-size: 13px; }
