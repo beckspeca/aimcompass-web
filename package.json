@@ -5,7 +5,7 @@
   "license": "MIT",
   "description": "AimCompass · 3D 연습장에서 마우스 감도를 측정하는 정적 웹페이지",
   "scripts": {
-    "test": "node --test tests/advice.test.cjs tests/backup.test.cjs tests/benchmark.test.cjs tests/directions.test.cjs tests/ladder.test.cjs tests/paired.test.cjs tests/tracking.test.cjs && node scripts/stamp.cjs --check",
+    "test": "node --test tests/advice.test.cjs tests/backup.test.cjs tests/benchmark.test.cjs tests/directions.test.cjs tests/ladder.test.cjs tests/paired.test.cjs tests/tracking.test.cjs tests/trend.test.cjs && node scripts/stamp.cjs --check",
     "test:browser": "node --test tests/smoke.browser.cjs",
     "stamp": "node scripts/stamp.cjs",
     "vendor": "node scripts/vendor-three.cjs && node scripts/stamp.cjs"

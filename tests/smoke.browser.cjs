@@ -370,3 +370,20 @@ test('되풀이되는 약한 방향을 찾아 그 방향의 집중 연습으로 
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('실력이 일정하면 초반과 후반이 달라졌다고 하지 않고, 세 판부터 평소 범위와 견준다', async () => {
+  const { page, problems } = await open('?debug');
+  const o = { start: 0.4, ideal: 0.4, noise: 0.09, clickFirst: 0.7 };
+  const flat = await page.evaluate(o => { let changed = 0; for (let seed = 1; seed <= 20; seed++) { window.__aimcompass.simulate({ ...o, seed }); changed += !/뚜렷한 차이는 없습니다/.test(document.getElementById('dashChange').textContent); } return changed; }, o);
+  assert.ok(flat <= 1, String(flat));
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('.dash-card')].map(c => c.innerText));
+  assert.ok((await cards()).every(t => /지난 판이 없습니다/.test(t)));
+  const seen = await page.evaluate(o => { for (const seed of [1, 2, 3, 4]) window.__aimcompass.simulate({ ...o, seed, keep: true }); return document.querySelectorAll('.dash-card .delta').length; }, o);
+  assert.equal(seen, 4);
+  assert.ok((await cards()).every(t => /지난 3판 평균/.test(t)));
+  // 갑자기 크게 흔들린 판은 평소보다 나쁘다고 알린다
+  const bad = await page.evaluate(o => { window.__aimcompass.simulate({ ...o, noise: 0.3, clickFirst: 1, seed: 9, keep: true }); return document.querySelector('.dash-cards').innerText; }, o);
+  assert.match(bad, /평소보다 나쁨/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
